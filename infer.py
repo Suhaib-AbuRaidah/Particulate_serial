@@ -41,7 +41,7 @@ DATA_CONFIG = {
 }
 
 
-def prepare_inputs(mesh, num_points_global: int = 40000, num_points_decode: int = 2048, device: str = "cuda"):
+def prepare_inputs(mesh, num_points_global: int = 40000, num_points_decode: int = 2048, device: str = "cuda:1"):
     """Prepare inputs from a mesh file for model inference."""
     sharp_point_ratio = DATA_CONFIG['sharp_point_ratio']
     all_points, _, _, _ = sample_points(mesh, num_points_global, sharp_point_ratio)
@@ -359,7 +359,7 @@ def main(args):
     else:
         model_checkpoint = args.ckpt_path
     model.load_state_dict(torch.load(model_checkpoint, map_location="cpu"))
-    model.to("cuda")
+    model.to("cuda:1")
     
     # Download PartField model if needed
     partfield_model_dir = os.path.join("PartField", "model")

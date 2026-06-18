@@ -6,3 +6,7 @@ __pycache__/
 inference_outputs/
 Lightwheel_OpenSource/
 preprocessed-data/
+data/
+training_outputs/
+evaluation_outputs/
+**/*.glb

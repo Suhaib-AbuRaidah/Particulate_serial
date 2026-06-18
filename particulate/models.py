@@ -796,6 +796,7 @@ class PAT(nn.Module):
             normals, text_prompts,
             forward_motion_class, forward_motion_params,
             gt_part_ids=part_ids,
+            overwrite_part_ids=part_ids,
             num_valid_parts=num_valid_parts,
             run_matching=run_matching
         )   
@@ -868,10 +869,11 @@ class PAT(nn.Module):
         ):
             per_point_motion_type = torch.gather(gt_part_motion_class, dim=1, index=part_ids)
             revolute_points_flag = per_point_motion_type.eq(1) | per_point_motion_type.eq(3)
-            point_closest_point_on_axis_loss = torch.nn.functional.l1_loss(
-                closest_point_on_axis[revolute_points_flag],
-                gt_closest_point_on_axis[revolute_points_flag]
-            )
+            if revolute_points_flag.any():
+                point_closest_point_on_axis_loss = torch.nn.functional.l1_loss(
+                    closest_point_on_axis[revolute_points_flag],
+                    gt_closest_point_on_axis[revolute_points_flag]
+                )
                     
         # Combine all losses
         losses = dict(
