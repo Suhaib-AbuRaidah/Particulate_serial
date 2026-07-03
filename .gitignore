@@ -10,3 +10,5 @@ data/
 training_outputs/
 evaluation_outputs/
 **/*.glb
+**/*.npz
+**/dataset*/
