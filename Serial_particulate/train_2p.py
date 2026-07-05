@@ -576,7 +576,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=REPOSITORY_ROOT / "training_outputs/2p",
+        default=REPOSITORY_ROOT / "training_outputs/2poses",
     )
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--batch-size", type=int, default=3)

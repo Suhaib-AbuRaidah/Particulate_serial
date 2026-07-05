@@ -438,10 +438,41 @@ class ParticulateDataset_2p(Dataset):
             np.asarray(arrays[f"link_axes_plucker_{suffix}"], dtype=np.float32),
             np.asarray(arrays[f"link_range_{suffix}"], dtype=np.float32),
         )
-        return {
+        targets = {
             key: np.asarray(arrays.get(f"{key}_{suffix}", value), dtype=value.dtype)
             for key, value in derived.items()
         }
+
+        # Supervise the motion-range heads against the joint's absolute limits
+        # rather than the pose-relative range (link_range). `joint_limits` is a
+        # single (num_parts, 2) pair per part; route it into the revolute or
+        # prismatic slot according to the part's motion type (mirrors how
+        # link_range keeps revolute in cols 0-1 and prismatic in cols 2-3).
+        limits_key = f"joint_limits_{suffix}"
+        if limits_key in arrays:
+            joint_limits = np.asarray(arrays[limits_key], dtype=np.float32)
+            motion_class = targets["gt_part_motion_class"]
+            is_revolute = (motion_class == 1) | (motion_class == 3)
+            is_prismatic = (motion_class == 2) | (motion_class == 3)
+
+            revolute_limits = np.zeros_like(joint_limits)
+            prismatic_limits = np.zeros_like(joint_limits)
+            revolute_limits[is_revolute] = joint_limits[is_revolute]
+            prismatic_limits[is_prismatic] = joint_limits[is_prismatic]
+
+            # Prismatic limits are translations (meters); express them in the
+            # normalized frame used by the points/axes by scaling with the same
+            # per-sample normalization_scale the generator applied to geometry.
+            # Revolute limits are angles (radians) -> scale-invariant, unscaled.
+            if "normalization_scale" in arrays:
+                prismatic_limits = prismatic_limits * np.float32(
+                    arrays["normalization_scale"]
+                )
+
+            targets["gt_revolute_range"] = revolute_limits
+            targets["gt_prismatic_range"] = prismatic_limits
+
+        return targets
 
     def __getitem__(self, index: int) -> Dict[str, Any]:
         path = self.paths[index]
