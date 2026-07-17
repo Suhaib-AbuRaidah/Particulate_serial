@@ -12,3 +12,5 @@ evaluation_outputs/
 **/*.glb
 **/*.npz
 **/dataset*/
+*.png
+pics/

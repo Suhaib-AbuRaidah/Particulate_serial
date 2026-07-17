@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import math
+import os
 import random
 import sys
 import time
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Union
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(REPOSITORY_ROOT) not in sys.path:
@@ -20,7 +22,12 @@ if str(REPOSITORY_ROOT) not in sys.path:
 import numpy as np
 import torch
 from omegaconf import OmegaConf
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader, Dataset
+
+try:
+    from torch.utils.tensorboard import SummaryWriter
+except ImportError:  # tensorboard is optional; training still runs without it.
+    SummaryWriter = None
 
 from Serial_particulate.dataset import (
     ParticulateDataset_2p,
@@ -37,16 +44,43 @@ MODEL_BUILDERS = {
 }
 
 DEFAULT_LOSS_WEIGHTS = {
-    "point_mask_loss": 1.0,
+    "point_mask_loss": 0.5,
     "dice_loss": 1.0,
-    "motion_hierarchy_loss": 1.0,
-    "part_motion_classification_loss": 1.0,
-    "part_motion_axis_loss_revolute": 1.0,
-    "part_motion_axis_loss_prismatic": 1.0,
+    "motion_hierarchy_loss": 0.5,
+    "part_motion_classification_loss": 0.5,
+    "part_motion_axis_loss_revolute": 2.0,
+    "part_motion_axis_loss_prismatic": 2.0,
     "part_motion_range_loss_revolute": 1.0,
     "part_motion_range_loss_prismatic": 1.0,
-    "point_closest_point_on_axis_loss": 1.0,
+    "point_closest_point_on_axis_loss": 2.0,
 }
+
+# Groups of component losses tracked as independent "best" checkpoints. Each
+# group value is the plain (unweighted) sum of its component losses; "total" is
+# the existing weighted total_loss. Group names double as the ``best_model_*.pt``
+# filename suffix (``total`` keeps the legacy ``best_model.pt`` name).
+LOSS_GROUPS = {
+    "segmentation": ["dice_loss", "point_mask_loss"],
+    "hierarchy": ["motion_hierarchy_loss", "part_motion_classification_loss"],
+    "motion": [
+        "part_motion_axis_loss_revolute",
+        "part_motion_axis_loss_prismatic",
+        "part_motion_range_loss_revolute",
+        "part_motion_range_loss_prismatic",
+        "point_closest_point_on_axis_loss",
+    ],
+}
+
+MONITORED_LOSS_NAMES = ["total", *LOSS_GROUPS]
+
+
+def compute_monitored_losses(metrics: Mapping[str, float]) -> Dict[str, float]:
+    """Reduce a metrics dict to the four monitored losses used for checkpointing."""
+    monitored = {"total": float(metrics["total_loss"])}
+    for group, names in LOSS_GROUPS.items():
+        monitored[group] = float(sum(metrics.get(name, 0.0) for name in names))
+    return monitored
+
 
 MODEL_BATCH_KEYS = {
     "xyz",
@@ -158,7 +192,7 @@ class PartFieldFeatureExtractor:
 
 
 def create_dataloader(
-    dataset: ParticulateDataset_2p,
+    dataset: Dataset,
     batch_size: int,
     shuffle: bool,
     num_workers: int,
@@ -179,6 +213,48 @@ def create_dataloader(
         collate_fn=collate_particulate_batch,
         drop_last=False,
     )
+
+
+def resolve_sample_dirs(pattern: str) -> List[Path]:
+    """Expand a glob pattern into sorted, existing sample directories.
+
+    Accepts either a plain directory (``data/dataset1/train/samples``) or a glob
+    that fans out over several dataset roots
+    (``data/dataset*_4k_points_partfield/train/samples``). A plain path with no
+    glob magic is used verbatim when it exists.
+    """
+    expanded = os.path.expanduser(pattern)
+    matches = sorted(Path(match).resolve() for match in glob.glob(expanded))
+    if not matches:
+        candidate = Path(expanded).resolve()
+        if candidate.exists():
+            matches = [candidate]
+    directories = [match for match in matches if match.is_dir()]
+    if not directories:
+        raise FileNotFoundError(
+            f"No directories matched --*-dir pattern '{pattern}'"
+        )
+    return directories
+
+
+def build_dataset(
+    pattern: str,
+    training: bool,
+    **dataset_kwargs: Any,
+) -> tuple[Union[ParticulateDataset_2p, ConcatDataset], List[Path]]:
+    """Build a dataset from one or many sample directories matching ``pattern``.
+
+    Each matched directory becomes its own ``ParticulateDataset_2p``; multiple
+    matches are concatenated so a single run can train across several dataset
+    roots. Returns the dataset and the list of resolved directories.
+    """
+    directories = resolve_sample_dirs(pattern)
+    datasets = [
+        ParticulateDataset_2p(directory, training=training, **dataset_kwargs)
+        for directory in directories
+    ]
+    dataset = datasets[0] if len(datasets) == 1 else ConcatDataset(datasets)
+    return dataset, directories
 
 
 def move_batch_to_device(
@@ -322,6 +398,7 @@ def train_one_epoch(
     run_matching: bool,
     log_every: int,
     global_step: int,
+    writer: Optional[Any] = None,
 ) -> tuple[Dict[str, float], int]:
     model.train()
     optimizer.zero_grad(set_to_none=True)
@@ -375,9 +452,10 @@ def train_one_epoch(
             or batch_index + 1 == len(loader)
         )
         if should_step:
+            grad_norm: Optional[torch.Tensor] = None
             if gradient_clip > 0:
                 scaler.unscale_(optimizer)
-                torch.nn.utils.clip_grad_norm_(
+                grad_norm = torch.nn.utils.clip_grad_norm_(
                     model.parameters(),
                     gradient_clip,
                 )
@@ -386,6 +464,23 @@ def train_one_epoch(
             optimizer.zero_grad(set_to_none=True)
             scheduler.step()
             global_step += 1
+            if writer is not None:
+                writer.add_scalar(
+                    "batch/train_total_loss",
+                    float(total_loss.detach()),
+                    global_step,
+                )
+                writer.add_scalar(
+                    "batch/learning_rate",
+                    optimizer.param_groups[0]["lr"],
+                    global_step,
+                )
+                if grad_norm is not None:
+                    writer.add_scalar(
+                        "batch/grad_norm",
+                        float(grad_norm),
+                        global_step,
+                    )
         # _sync(); _t4 = _time.perf_counter()
 
         # # --- per-example timing for THIS batch ---
@@ -467,6 +562,19 @@ def validate(
     return mean_metrics(totals)
 
 
+def log_metrics_to_tensorboard(
+    writer: Optional[Any],
+    metrics: Mapping[str, float],
+    split: str,
+    step: int,
+) -> None:
+    """Log each metric as ``<name>/<split>`` so train/val overlay on one chart."""
+    if writer is None:
+        return
+    for name, value in metrics.items():
+        writer.add_scalar(f"{name}/{split}", float(value), step)
+
+
 def format_metrics(metrics: Mapping[str, float]) -> str:
     ordered = ["total_loss", *DEFAULT_LOSS_WEIGHTS]
     return " ".join(
@@ -520,32 +628,39 @@ def save_checkpoint(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
     scheduler: torch.optim.lr_scheduler.LRScheduler,
-    scaler: torch.amp.GradScaler,
     epoch: int,
     global_step: int,
     best_val_loss: float,
     args: argparse.Namespace,
     model_config: Mapping[str, Any],
-    is_best: bool,
+    improved: Iterable[str],
 ) -> None:
-    checkpoint_dir = output_dir / "checkpoints"
-    checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint = {
-        "model": model.state_dict(),
-        "optimizer": optimizer.state_dict(),
-        "scheduler": scheduler.state_dict(),
-        "scaler": scaler.state_dict(),
-        "epoch": epoch,
-        "global_step": global_step,
-        "best_val_loss": best_val_loss,
-        "arguments": jsonable_arguments(args),
-        "model_config": dict(model_config),
-    }
-    torch.save(checkpoint, checkpoint_dir / "latest.pt")
-    torch.save(model.state_dict(), output_dir / "latest_model.pt")
-    if is_best:
-        torch.save(checkpoint, checkpoint_dir / "best.pt")
-        torch.save(model.state_dict(), output_dir / "best_model.pt")
+    """Save the latest weights plus a ``best_model_*.pt`` for each improved loss.
+
+    Only ``model.state_dict()`` is written to keep checkpoints small; the full
+    training-state dict below is kept (commented out) for when space allows and
+    resuming is needed. ``total`` keeps the legacy ``best_model.pt`` name.
+    """
+    # checkpoint_dir = output_dir / "checkpoints"
+    # checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    # checkpoint = {
+    #     "model": model.state_dict(),
+    #     "optimizer": optimizer.state_dict(),
+    #     "scheduler": scheduler.state_dict(),
+    #     "scaler": scaler.state_dict(),
+    #     "epoch": epoch,
+    #     "global_step": global_step,
+    #     "best_val_loss": best_val_loss,
+    #     "arguments": jsonable_arguments(args),
+    #     "model_config": dict(model_config),
+    # }
+    # torch.save(checkpoint, checkpoint_dir / "latest.pt")
+    state_dict = model.state_dict()
+    torch.save(state_dict, output_dir / "latest_model.pt")
+    for name in improved:
+        # torch.save(checkpoint, checkpoint_dir / f"best_{name}.pt")
+        filename = "best_model.pt" if name == "total" else f"best_model_{name}.pt"
+        torch.save(state_dict, output_dir / filename)
 
 
 def append_history(
@@ -560,13 +675,17 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--train-dir",
-        type=Path,
-        default=REPOSITORY_ROOT / "dataset/train/samples",
+        default=str(REPOSITORY_ROOT / "dataset/train/samples"),
+        help=(
+            "Training sample directory, or a glob matching several dataset "
+            "roots, e.g. 'data/dataset*_4k_points_partfield/train/samples'. "
+            "Quote globs so the shell passes the pattern through."
+        ),
     )
     parser.add_argument(
         "--val-dir",
-        type=Path,
-        default=REPOSITORY_ROOT / "dataset/val/samples",
+        default=str(REPOSITORY_ROOT / "dataset/val/samples"),
+        help="Validation sample directory or glob (see --train-dir).",
     )
     parser.add_argument(
         "--model-config",
@@ -576,7 +695,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=REPOSITORY_ROOT / "training_outputs/2poses",
+        default=REPOSITORY_ROOT / "training_outputs/2poses_all",
     )
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--batch-size", type=int, default=3)
@@ -616,6 +735,18 @@ def parse_args() -> argparse.Namespace:
         default=True,
         help="Hungarian-match predicted part slots to each sample's labels",
     )
+    parser.add_argument(
+        "--tensorboard",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Log training/validation metrics to TensorBoard.",
+    )
+    parser.add_argument(
+        "--log-dir",
+        type=Path,
+        default=None,
+        help="TensorBoard log directory (default: <output-dir>/tensorboard).",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="cuda:1")
     parser.add_argument("--log-every", type=int, default=10)
@@ -645,8 +776,6 @@ def main() -> None:
     seed_everything(args.seed)
     torch.set_float32_matmul_precision("high")
 
-    args.train_dir = args.train_dir.expanduser().resolve()
-    args.val_dir = args.val_dir.expanduser().resolve()
     args.model_config = args.model_config.expanduser().resolve()
     args.output_dir = args.output_dir.expanduser().resolve()
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -661,27 +790,32 @@ def main() -> None:
     max_parts = int(model_config["max_parts"])
     input_dim = int(model_config["input_dim"])
 
-    train_dataset = ParticulateDataset_2p(
-        args.train_dir,
+    dataset_kwargs = dict(
         encoder_points=args.encoder_points,
         decoder_points=args.decoder_points,
         max_parts=max_parts,
         min_decoder_points_per_part=args.min_decoder_points_per_part,
-        training=True,
         seed=args.seed,
         validate_samples=not args.no_sample_validation,
         feature_key=args.feature_key,
     )
-    val_dataset = ParticulateDataset_2p(
+    train_dataset, train_dirs = build_dataset(
+        args.train_dir,
+        training=True,
+        **dataset_kwargs,
+    )
+    val_dataset, val_dirs = build_dataset(
         args.val_dir,
-        encoder_points=args.encoder_points,
-        decoder_points=args.decoder_points,
-        max_parts=max_parts,
-        min_decoder_points_per_part=args.min_decoder_points_per_part,
         training=False,
-        seed=args.seed,
-        validate_samples=not args.no_sample_validation,
-        feature_key=args.feature_key,
+        **dataset_kwargs,
+    )
+    print(
+        f"Train samples from {len(train_dirs)} directory(ies): "
+        + ", ".join(str(directory) for directory in train_dirs)
+    )
+    print(
+        f"Val samples from {len(val_dirs)} directory(ies): "
+        + ", ".join(str(directory) for directory in val_dirs)
     )
     train_loader = create_dataloader(
         train_dataset,
@@ -727,7 +861,7 @@ def main() -> None:
 
     start_epoch = 0
     global_step = 0
-    best_val_loss = float("inf")
+    best_losses = {name: float("inf") for name in MONITORED_LOSS_NAMES}
     if args.resume:
         checkpoint = torch.load(args.resume, map_location="cpu")
         model.load_state_dict(checkpoint["model"])
@@ -737,7 +871,7 @@ def main() -> None:
             scaler.load_state_dict(checkpoint["scaler"])
         start_epoch = int(checkpoint["epoch"]) + 1
         global_step = int(checkpoint.get("global_step", 0))
-        best_val_loss = float(checkpoint.get("best_val_loss", float("inf")))
+        best_losses["total"] = float(checkpoint.get("best_val_loss", float("inf")))
         print(f"Resumed from epoch {start_epoch}")
     elif args.init_checkpoint:
         load_initial_weights(
@@ -746,18 +880,58 @@ def main() -> None:
             strict=not args.non_strict_init,
         )
 
+    num_parameters = sum(p.numel() for p in model.parameters())
+    num_trainable_parameters = sum(
+        p.numel() for p in model.parameters() if p.requires_grad
+    )
     run_metadata = {
         "arguments": jsonable_arguments(args),
         "model_config": model_config,
         "loss_weights": args.loss_weights,
         "train_samples": len(train_dataset),
         "val_samples": len(val_dataset),
+        "train_dirs": [str(directory) for directory in train_dirs],
+        "val_dirs": [str(directory) for directory in val_dirs],
+        "num_parameters": num_parameters,
+        "num_trainable_parameters": num_trainable_parameters,
     }
     with (args.output_dir / "run_config.json").open(
         "w",
         encoding="utf-8",
     ) as output:
         json.dump(run_metadata, output, indent=2, sort_keys=True)
+
+    writer = None
+    if args.tensorboard:
+        if SummaryWriter is None:
+            print(
+                "Warning: tensorboard is not installed; skipping TensorBoard "
+                "logging. Install it with 'pip install tensorboard'."
+            )
+        else:
+            log_dir = (
+                args.log_dir.expanduser().resolve()
+                if args.log_dir is not None
+                else args.output_dir / "tensorboard"
+            )
+            writer = SummaryWriter(log_dir=str(log_dir))
+            writer.add_text(
+                "run_config",
+                "```json\n"
+                + json.dumps(run_metadata, indent=2, sort_keys=True)
+                + "\n```",
+                0,
+            )
+            writer.add_scalar("model/num_parameters", num_parameters, 0)
+            writer.add_scalar(
+                "model/num_trainable_parameters", num_trainable_parameters, 0
+            )
+            print(f"TensorBoard logging to {log_dir}")
+            print(f"  tensorboard --logdir '{log_dir}'")
+    print(
+        f"Model parameters: {num_parameters:,} total, "
+        f"{num_trainable_parameters:,} trainable"
+    )
 
     print(
         f"Training {model_config['model_size']} model on {len(train_dataset)} "
@@ -769,8 +943,13 @@ def main() -> None:
         f"batch_size={args.batch_size} feature_source={args.feature_source}"
     )
 
+    total_train_seconds = 0.0
+    total_val_seconds = 0.0
+    trained_epochs = 0
+    validated_epochs = 0
     for epoch in range(start_epoch, args.epochs):
         epoch_started = time.time()
+        train_started = time.time()
         train_metrics, global_step = train_one_epoch(
             model=model,
             loader=train_loader,
@@ -788,10 +967,16 @@ def main() -> None:
             run_matching=args.run_matching,
             log_every=args.log_every,
             global_step=global_step,
+            writer=writer,
         )
+        train_seconds = time.time() - train_started
+        total_train_seconds += train_seconds
+        trained_epochs += 1
 
         val_metrics: Optional[Dict[str, float]] = None
+        val_seconds: Optional[float] = None
         if (epoch + 1) % args.validate_every == 0:
+            val_started = time.time()
             val_metrics = validate(
                 model=model,
                 loader=val_loader,
@@ -803,50 +988,82 @@ def main() -> None:
                 precision=args.precision,
                 run_matching=args.run_matching,
             )
+            val_seconds = time.time() - val_started
+            total_val_seconds += val_seconds
+            validated_epochs += 1
 
-        monitored_loss = (
-            val_metrics["total_loss"]
-            if val_metrics is not None
-            else train_metrics["total_loss"]
+        monitored = compute_monitored_losses(
+            val_metrics if val_metrics is not None else train_metrics
         )
-        is_best = monitored_loss < best_val_loss
-        if is_best:
-            best_val_loss = monitored_loss
+        improved = [
+            name for name, value in monitored.items() if value < best_losses[name]
+        ]
+        for name in improved:
+            best_losses[name] = monitored[name]
 
-        if (epoch + 1) % args.save_every == 0 or is_best:
+        if (epoch + 1) % args.save_every == 0 or improved:
             save_checkpoint(
                 args.output_dir,
                 model,
                 optimizer,
                 scheduler,
-                scaler,
                 epoch,
                 global_step,
-                best_val_loss,
+                best_losses["total"],
                 args,
                 model_config,
-                is_best,
+                improved,
             )
 
+        avg_train_seconds = total_train_seconds / max(trained_epochs, 1)
+        avg_val_seconds = total_val_seconds / max(validated_epochs, 1)
         record = {
             "epoch": epoch,
             "global_step": global_step,
             "learning_rate": optimizer.param_groups[0]["lr"],
             "elapsed_seconds": time.time() - epoch_started,
+            "train_seconds": train_seconds,
+            "val_seconds": val_seconds,
+            "avg_train_seconds": avg_train_seconds,
+            "avg_val_seconds": avg_val_seconds,
             "train": train_metrics,
             "val": val_metrics,
-            "best_val_loss": best_val_loss,
+            "monitored": monitored,
+            "best_losses": dict(best_losses),
+            "best_val_loss": best_losses["total"],
         }
         append_history(args.output_dir, record)
+
+        if writer is not None:
+            log_metrics_to_tensorboard(writer, train_metrics, "train", epoch)
+            if val_metrics is not None:
+                log_metrics_to_tensorboard(writer, val_metrics, "val", epoch)
+            writer.add_scalar("epoch/learning_rate", record["learning_rate"], epoch)
+            writer.add_scalar("epoch/elapsed_seconds", record["elapsed_seconds"], epoch)
+            for name, value in monitored.items():
+                writer.add_scalar(f"epoch/monitored_{name}_loss", value, epoch)
+            for name, value in best_losses.items():
+                writer.add_scalar(f"epoch/best_{name}_loss", value, epoch)
+            writer.add_scalar("time/train_seconds", train_seconds, epoch)
+            writer.add_scalar("time/avg_train_seconds", avg_train_seconds, epoch)
+            if val_seconds is not None:
+                writer.add_scalar("time/val_seconds", val_seconds, epoch)
+                writer.add_scalar("time/avg_val_seconds", avg_val_seconds, epoch)
+            writer.flush()
+
         print(f"Epoch {epoch + 1}/{args.epochs}")
         print(f"  train {format_metrics(train_metrics)}")
         if val_metrics is not None:
             print(f"  val   {format_metrics(val_metrics)}")
         print(
             f"  elapsed={record['elapsed_seconds']:.1f}s "
-            f"best={best_val_loss:.5f}",
+            f"best_total={best_losses['total']:.5f}"
+            + (f" improved={improved}" if improved else ""),
             flush=True,
         )
+
+    if writer is not None:
+        writer.close()
 
 
 if __name__ == "__main__":

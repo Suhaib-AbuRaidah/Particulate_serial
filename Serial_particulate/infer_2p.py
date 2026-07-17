@@ -375,29 +375,43 @@ def load_two_pose_npz(
                 archive[f"point_to_bone_{ref}"], dtype=np.int64
             )
 
-        # Posed visual meshes for the reference pose (used by --geometry mesh).
-        transform_key = f"mesh_visual_transform_{ref}"
-        if "mesh_visual_part" in archive and transform_key in archive:
-            metadata["mesh_visuals"] = {
-                "transform": np.asarray(archive[transform_key], dtype=np.float64),
-                "part": np.asarray(archive["mesh_visual_part"], dtype=np.int64),
-                "geom_type": np.asarray(archive["mesh_visual_geom_type"], dtype=np.int64),
-                "is_mesh": np.asarray(archive["mesh_visual_is_mesh"], dtype=np.bool_),
-                "scale": np.asarray(archive["mesh_visual_scale"], dtype=np.float64),
-                "dims": np.asarray(archive["mesh_visual_dims"], dtype=np.float64),
-                "file": [str(f) for f in archive["mesh_visual_file"]],
-                "normalization_center": (
-                    np.asarray(archive["normalization_center"], dtype=np.float64)
-                    if "normalization_center" in archive
-                    else np.zeros(3, dtype=np.float64)
-                ),
-                "normalization_scale": (
-                    float(archive["normalization_scale"])
-                    if "normalization_scale" in archive
-                    else 1.0
-                ),
-                "sample_path": str(path),
-            }
+        # Per-point GT labels for the context pose, so the second pose can be
+        # colored by the same part segmentation when overlaid on pose 1.
+        if f"part_ids_{ctx}" in archive:
+            metadata["gt_part_ids_ctx"] = np.asarray(
+                archive[f"part_ids_{ctx}"], dtype=np.int64
+            )
+        elif f"point_to_bone_{ctx}" in archive:
+            metadata["gt_part_ids_ctx"] = np.asarray(
+                archive[f"point_to_bone_{ctx}"], dtype=np.int64
+            )
+
+        # Posed visual meshes for both poses (used by --geometry mesh). Only the
+        # per-visual transform is pose-specific; the geometry definitions are
+        # shared, so pose 2 reuses them with ``mesh_visual_transform_{ctx}``.
+        for tag, suffix in (("mesh_visuals", ref), ("mesh_visuals_ctx", ctx)):
+            transform_key = f"mesh_visual_transform_{suffix}"
+            if "mesh_visual_part" in archive and transform_key in archive:
+                metadata[tag] = {
+                    "transform": np.asarray(archive[transform_key], dtype=np.float64),
+                    "part": np.asarray(archive["mesh_visual_part"], dtype=np.int64),
+                    "geom_type": np.asarray(archive["mesh_visual_geom_type"], dtype=np.int64),
+                    "is_mesh": np.asarray(archive["mesh_visual_is_mesh"], dtype=np.bool_),
+                    "scale": np.asarray(archive["mesh_visual_scale"], dtype=np.float64),
+                    "dims": np.asarray(archive["mesh_visual_dims"], dtype=np.float64),
+                    "file": [str(f) for f in archive["mesh_visual_file"]],
+                    "normalization_center": (
+                        np.asarray(archive["normalization_center"], dtype=np.float64)
+                        if "normalization_center" in archive
+                        else np.zeros(3, dtype=np.float64)
+                    ),
+                    "normalization_scale": (
+                        float(archive["normalization_scale"])
+                        if "normalization_scale" in archive
+                        else 1.0
+                    ),
+                    "sample_path": str(path),
+                }
     return points1, normals1, points2, normals2, metadata
 
 
@@ -1205,6 +1219,41 @@ def create_ground_truth_geometries(
     return geometries
 
 
+def create_second_pose_geometries(
+    points2: np.ndarray,
+    normals2: np.ndarray,
+    gt_part_ids_ctx: Optional[np.ndarray],
+    posed_mesh_ctx: Optional[tuple[np.ndarray, np.ndarray, np.ndarray]] = None,
+    lighten: float = 0.55,
+) -> list[Any]:
+    """Overlay geometry for the second pose, drawn as a pale "ghost".
+
+    Rendered in lightened part colors so it reads as a faint copy of pose 2 laid
+    over the solid pose 1, exposing how each part swept between the two poses
+    relative to the ground-truth axis. Uses a posed mesh when available (to match
+    ``--geometry mesh``), otherwise a point cloud (``--geometry points``). Colors
+    follow the same GT part segmentation so a part keeps its hue across poses.
+    """
+    import open3d as o3d
+
+    if posed_mesh_ctx is not None:
+        vertices, faces, vertex_part = posed_mesh_ctx
+        base = PART_COLORS[vertex_part % len(PART_COLORS)].astype(np.float64)
+        colors = np.clip(base + (255.0 - base) * lighten, 0.0, 255.0) / 255.0
+        return [make_colored_mesh(vertices, faces, colors)]
+
+    cloud = o3d.geometry.PointCloud()
+    cloud.points = o3d.utility.Vector3dVector(points2.astype(np.float64))
+    cloud.normals = o3d.utility.Vector3dVector(normals2.astype(np.float64))
+    if gt_part_ids_ctx is not None and len(gt_part_ids_ctx) == len(points2):
+        base = PART_COLORS[np.asarray(gt_part_ids_ctx) % len(PART_COLORS)].astype(np.float64)
+        colors = np.clip(base + (255.0 - base) * lighten, 0.0, 255.0) / 255.0
+    else:
+        colors = np.tile(np.asarray([0.72, 0.72, 0.72]), (len(points2), 1))
+    cloud.colors = o3d.utility.Vector3dVector(colors)
+    return [cloud]
+
+
 def translate_geometries(geometries: list[Any], offset: np.ndarray) -> list[Any]:
     """Translate every Open3D geometry in-place by ``offset``."""
     offset = np.asarray(offset, dtype=np.float64)
@@ -1227,11 +1276,15 @@ def show_prediction(
     origin_radius: float,
     geometry: str = "points",
     match_colors: bool = True,
+    points2: Optional[np.ndarray] = None,
+    normals2: Optional[np.ndarray] = None,
+    show_second_pose: bool = True,
 ) -> None:
     import open3d as o3d
 
     # Optionally reconstruct the object's actual meshes (shared by both sides).
     posed_mesh = None
+    posed_mesh_ctx = None
     if geometry == "mesh":
         mesh_visuals = source_metadata.get("mesh_visuals")
         if mesh_visuals is None:
@@ -1240,6 +1293,10 @@ def show_prediction(
             posed_mesh = assemble_posed_mesh(mesh_visuals, transform_metadata)
             if posed_mesh is None:
                 print("Mesh reconstruction empty; falling back to point clouds.")
+        # Reconstruct the second pose's meshes so the overlay matches pose 1.
+        mesh_visuals_ctx = source_metadata.get("mesh_visuals_ctx")
+        if mesh_visuals_ctx is not None:
+            posed_mesh_ctx = assemble_posed_mesh(mesh_visuals_ctx, transform_metadata)
 
     # Match predicted colors to the GT colors (per matched physical part) so the
     # two views are directly comparable. Needs per-point GT labels on the cloud.
@@ -1283,7 +1340,31 @@ def show_prediction(
         )
         return
 
-    ground_truth_geometries = create_ground_truth_geometries(
+    # Optional middle panel: ground-truth pose 1 with the second pose overlaid as
+    # a pale ghost, so the motion between the two poses makes the GT axes clearer.
+    motion_geometries = None
+    if show_second_pose and points2 is not None and normals2 is not None:
+        motion_geometries = create_ground_truth_geometries(
+            points,
+            normals,
+            source_metadata,
+            transform_metadata,
+            axis_radius,
+            ring_radius,
+            ring_tube_radius,
+            origin_radius,
+            posed_mesh=posed_mesh,
+        )
+        motion_geometries.extend(
+            create_second_pose_geometries(
+                points2,
+                normals2,
+                source_metadata.get("gt_part_ids_ctx"),
+                posed_mesh_ctx=posed_mesh_ctx,
+            )
+        )
+    else:
+        ground_truth_geometries = create_ground_truth_geometries(
         points,
         normals,
         source_metadata,
@@ -1294,18 +1375,46 @@ def show_prediction(
         origin_radius,
         posed_mesh=posed_mesh,
     )
-
-    # Place the two clouds side by side along X: ground truth left, prediction right.
+        
+    # Place the panels side by side along X.
     bbox_min = points.min(axis=0)
     bbox_max = points.max(axis=0)
     shift = max(float(bbox_max[0] - bbox_min[0]), 1e-3) * 0.7
-    translate_geometries(ground_truth_geometries, (-shift, 0.0, 0.0))
-    translate_geometries(prediction_geometries, (shift, 0.0, 0.0))
+    if motion_geometries is None:
+        translate_geometries(ground_truth_geometries, (-shift, 0.0, 0.0))
+        translate_geometries(prediction_geometries, (shift, 0.0, 0.0))
+        o3d.visualization.draw_geometries(
+            ground_truth_geometries + prediction_geometries,
+            window_name=f"{window_name}  [left: ground truth (dashed) | right: prediction (solid)]",
+            width=1600,
+            height=800,
+            mesh_show_back_face=True,
+        )
+        translate_geometries(ground_truth_geometries, (shift, 0.0, 0.0))
+        translate_geometries(prediction_geometries, (-shift, 0.0, 0.0))
+        o3d.visualization.draw_geometries(
+            prediction_geometries,
+            window_name=f"{window_name}  [left: ground truth (dashed) | right: prediction (solid)]",
+            width=1600,
+            height=800,
+            mesh_show_back_face=True,
+        )
+        o3d.visualization.draw_geometries(
+            ground_truth_geometries,
+            window_name=f"{window_name}  [left: ground truth (dashed) | right: prediction (solid)]",
+            width=1600,
+            height=800,
+            mesh_show_back_face=True,
+        )
+        return
 
-    o3d.visualization.draw_geometries(
-        ground_truth_geometries + prediction_geometries,
-        window_name=f"{window_name}  [left: ground truth (dashed) | right: prediction (solid)]",
-        width=1600,
+    translate_geometries(prediction_geometries, (3.5 * shift, 0.0, 0.0))
+    o3d.visualization.draw_geometries( motion_geometries + prediction_geometries,
+        window_name=(
+            f"{window_name}  [left: GT pose 1 (dashed) | "
+            "center: GT + pose 2 (pale ghost) | right: prediction (solid)]"
+        ),
+        width=1920,
         height=800,
         mesh_show_back_face=True,
     )
@@ -1450,17 +1559,17 @@ def infer_single_point_cloud(
             if len(predictions) == 1
             else output_dir / f"hypothesis_{hypothesis_index:02d}"
         )
-        save_prediction(
-            hypothesis_dir,
-            original_points,
-            points,
-            normals,
-            prediction,
-            input_path,
-            source_metadata,
-            transform_metadata,
-            args.canonical,
-        )
+        # save_prediction(
+        #     hypothesis_dir,
+        #     original_points,
+        #     points,
+        #     normals,
+        #     prediction,
+        #     input_path,
+        #     source_metadata,
+        #     transform_metadata,
+        #     args.canonical,
+        # )
         show_prediction(
             points,
             normals,
@@ -1475,6 +1584,9 @@ def infer_single_point_cloud(
             origin_radius=args.origin_radius,
             geometry=args.geometry,
             match_colors=args.match_colors,
+            points2=points2,
+            normals2=normals2,
+            show_second_pose=args.show_second_pose,
         )
     print(f"Saved numeric prediction to {output_dir}")
 
@@ -1515,7 +1627,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--input_pointcloud",
         required=True,
-        default="dataset_4k_points/test/samples",
+        default="data/dataset2_4k_points/test/samples",
         help=(
             "Pose 1 (reference) input. A two-pose .npz containing both poses, "
             "or a single-pose file when --input_pointcloud2 is given. Accepts a "
@@ -1600,6 +1712,17 @@ def parse_args() -> argparse.Namespace:
             "Recolor predicted parts to match their IoU-matched ground-truth "
             "part color, so the same physical part shares a color across both "
             "views. Unmatched predicted parts get distinct spare colors."
+        ),
+    )
+    parser.add_argument(
+        "--show-second-pose",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help=(
+            "Add a middle panel overlaying pose 2 (as a pale 'ghost' aligned to "
+            "pose 1) on the ground-truth axes, so the motion between the two "
+            "poses makes the axes easier to read. Works for both --geometry "
+            "points and --geometry mesh."
         ),
     )
     parser.add_argument(

@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import math
+import os
 import random
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 if str(REPOSITORY_ROOT) not in sys.path:
@@ -20,7 +22,7 @@ import numpy as np
 import torch
 from omegaconf import OmegaConf
 from scipy.optimize import linear_sum_assignment
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader, Dataset
 
 from Serial_particulate.dataset import (
     ParticulateDataset_2p,
@@ -77,6 +79,47 @@ def seed_everything(seed: int) -> None:
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+def resolve_sample_dirs(pattern: str) -> List[Path]:
+    """Expand a glob pattern into sorted, existing sample directories.
+
+    Accepts either a plain directory (``data/dataset1/test/samples``) or a glob
+    that fans out over several dataset roots
+    (``data/dataset*_4k_points_partfield/test/samples``). A plain path with no
+    glob magic is used verbatim when it exists.
+    """
+    expanded = os.path.expanduser(pattern)
+    matches = sorted(Path(match).resolve() for match in glob.glob(expanded))
+    if not matches:
+        candidate = Path(expanded).resolve()
+        if candidate.exists():
+            matches = [candidate]
+    directories = [match for match in matches if match.is_dir()]
+    if not directories:
+        raise FileNotFoundError(
+            f"No directories matched --data-dir pattern '{pattern}'"
+        )
+    return directories
+
+
+def build_dataset(
+    pattern: str,
+    **dataset_kwargs: Any,
+) -> tuple[Dataset, List[Path]]:
+    """Build a dataset from one or many sample directories matching ``pattern``.
+
+    Each matched directory becomes its own ``ParticulateDataset_2p``; multiple
+    matches are concatenated so a single run can evaluate across several dataset
+    roots. Returns the dataset and the list of resolved directories.
+    """
+    directories = resolve_sample_dirs(pattern)
+    datasets = [
+        ParticulateDataset_2p(directory, **dataset_kwargs)
+        for directory in directories
+    ]
+    dataset = datasets[0] if len(datasets) == 1 else ConcatDataset(datasets)
+    return dataset, directories
 
 
 def build_model(config_path: Path) -> tuple[torch.nn.Module, Dict[str, Any]]:
@@ -239,6 +282,216 @@ def part_iou_matching(
         if iou[row_index, col_index] > 0.0:
             mapping[int(gt_ids[row_index])] = int(pred_ids[col_index])
     return mapping
+
+
+def box_giou(points_a: np.ndarray, points_b: np.ndarray) -> float:
+    """Generalized IoU between the axis-aligned 3D bounding boxes of two clouds.
+
+    Point-membership sets have GIoU that degenerates to IoU (the smallest
+    enclosing set is just the union), so segmentation GIoU is computed on each
+    part's 3D bounding box instead. Returns a value in ``[-1, 1]``.
+
+    Flat/linear parts (doors, lids, panels) have a zero-thickness box in one or
+    more axes, which would make the volume ratios undefined. Each box is padded
+    by a small fraction of the enclosing-box scale so every axis has positive
+    thickness; the padding is negligible for volumetric parts.
+    """
+    if len(points_a) == 0 or len(points_b) == 0:
+        return float("nan")
+    min_a, max_a = points_a.min(axis=0), points_a.max(axis=0)
+    min_b, max_b = points_b.min(axis=0), points_b.max(axis=0)
+
+    enclosing_extent = np.maximum(max_a, max_b) - np.minimum(min_a, min_b)
+    pad = max(1e-3 * float(enclosing_extent.max()), 1e-6)
+    min_a, max_a = min_a - pad, max_a + pad
+    min_b, max_b = min_b - pad, max_b + pad
+
+    volume_a = float(np.prod(max_a - min_a))
+    volume_b = float(np.prod(max_b - min_b))
+    intersection = float(
+        np.prod(np.clip(np.minimum(max_a, max_b) - np.maximum(min_a, min_b), 0.0, None))
+    )
+    union = volume_a + volume_b - intersection
+    enclosing = float(np.prod(np.maximum(max_a, max_b) - np.minimum(min_a, min_b)))
+
+    iou = intersection / union
+    return float(iou - (enclosing - union) / enclosing)
+
+
+def evaluate_segmentation(
+    points: np.ndarray,
+    pred_part_ids: np.ndarray,
+    gt_part_ids: np.ndarray,
+    num_parts: int,
+    mapping_gt_to_pred: Mapping[int, int],
+) -> Dict[str, float]:
+    """Per-part segmentation quality for one sample: point mIoU and box GIoU.
+
+    Each ground-truth part contributes one score. A matched part uses the
+    point-membership IoU (and the 3D box GIoU) against its assigned prediction;
+    a ground-truth part with no matched prediction is a miss and is penalised
+    with IoU 0 and GIoU -1, so both metrics reflect under-segmentation.
+
+    Also reports ``point_accuracy``: the fraction of all points in the object
+    classified correctly, where a point's predicted label is remapped into
+    ground-truth ids via the IoU matching (unmatched predictions can never be
+    correct). Unlike the macro per-part mIoU, this is a micro, point-level score
+    dominated by larger parts.
+    """
+    ious: list[float] = []
+    gious: list[float] = []
+    matched = 0
+    for gt_id in range(num_parts):
+        gt_mask = gt_part_ids == gt_id
+        if not gt_mask.any():
+            continue
+        pred_id = mapping_gt_to_pred.get(gt_id)
+        if pred_id is None:
+            ious.append(0.0)
+            gious.append(-1.0)
+            continue
+        matched += 1
+        pred_mask = pred_part_ids == pred_id
+        intersection = float(np.logical_and(pred_mask, gt_mask).sum())
+        union = float(np.logical_or(pred_mask, gt_mask).sum())
+        ious.append(intersection / union if union > 0.0 else 0.0)
+        gious.append(box_giou(points[pred_mask], points[gt_mask]))
+
+    # Overall point accuracy: remap predicted labels into GT ids (unmatched
+    # predictions -> -1, which matches no part) and count correct points over
+    # all points in the object.
+    remapped_pred = np.full(pred_part_ids.shape, -1, dtype=np.int64)
+    for gt_id, pred_id in mapping_gt_to_pred.items():
+        remapped_pred[pred_part_ids == pred_id] = gt_id
+    point_accuracy = (
+        float(np.mean(remapped_pred == gt_part_ids))
+        if gt_part_ids.size
+        else float("nan")
+    )
+
+    def _mean(values: Iterable[float]) -> float:
+        finite = [value for value in values if not math.isnan(value)]
+        return float(np.mean(finite)) if finite else float("nan")
+
+    num_gt_parts = len(ious)
+    return {
+        "segmentation_count": float(num_gt_parts),
+        "segmentation_matched_fraction": (
+            matched / num_gt_parts if num_gt_parts else float("nan")
+        ),
+        "segmentation_point_accuracy": point_accuracy,
+        "segmentation_miou": _mean(ious),
+        "segmentation_giou": _mean(gious),
+    }
+
+
+def predicted_hierarchy_matrix(
+    predicted_hierarchy: Iterable[tuple[int, int]],
+    num_parts: int,
+    mapping_gt_to_pred: Mapping[int, int],
+) -> np.ndarray:
+    """Render predicted edges as a ``(num_parts, num_parts)`` matrix in GT ids.
+
+    The predicted ``(parent, child)`` edges are indexed by the model's own,
+    arbitrary part ids, so they are translated into ground-truth part ids via
+    the inverse of the IoU matching before being placed in the matrix. Edges
+    whose endpoints are unmatched (spurious predicted parts) have no cell to
+    occupy and are dropped.
+    """
+    matrix = np.zeros((num_parts, num_parts), dtype=bool)
+    pred_to_gt = {pred: gt for gt, pred in mapping_gt_to_pred.items()}
+    for parent, child in predicted_hierarchy:
+        gt_parent = pred_to_gt.get(int(parent))
+        gt_child = pred_to_gt.get(int(child))
+        if gt_parent is not None and gt_child is not None and gt_parent != gt_child:
+            matrix[gt_parent, gt_child] = True
+    return matrix
+
+
+def evaluate_hierarchy(
+    predicted_hierarchy: Iterable[tuple[int, int]],
+    gt_structure: np.ndarray,
+    num_parts: int,
+    mapping_gt_to_pred: Mapping[int, int],
+) -> Dict[str, float]:
+    """Per-edge binary classification of the motion hierarchy for one sample.
+
+    Every off-diagonal ordered pair ``(i, j)`` of ground-truth parts is one
+    binary decision: an edge is present (1) or not (0). After aligning the
+    predicted adjacency matrix into ground-truth part ids, each cell is tallied
+    as a true/false positive/negative. Returns the raw confusion counts for the
+    sample plus ``exact_match`` (1 when the predicted and ground-truth matrices
+    are identical, i.e. no misclassified edge).
+    """
+    gt = np.asarray(gt_structure, dtype=bool)[:num_parts, :num_parts].copy()
+    np.fill_diagonal(gt, False)
+    pred = predicted_hierarchy_matrix(
+        predicted_hierarchy,
+        num_parts,
+        mapping_gt_to_pred,
+    )
+
+    off_diagonal = ~np.eye(num_parts, dtype=bool)
+    gt_flat = gt[off_diagonal]
+    pred_flat = pred[off_diagonal]
+
+    true_positives = int(np.logical_and(pred_flat, gt_flat).sum())
+    false_positives = int(np.logical_and(pred_flat, ~gt_flat).sum())
+    false_negatives = int(np.logical_and(~pred_flat, gt_flat).sum())
+    true_negatives = int(np.logical_and(~pred_flat, ~gt_flat).sum())
+
+    return {
+        "hierarchy_count": 1.0,
+        "hierarchy_true_positives": float(true_positives),
+        "hierarchy_false_positives": float(false_positives),
+        "hierarchy_false_negatives": float(false_negatives),
+        "hierarchy_true_negatives": float(true_negatives),
+        "hierarchy_exact_match": float(
+            false_positives == 0 and false_negatives == 0
+        ),
+    }
+
+
+def summarize_hierarchy(records: Iterable[Mapping[str, float]]) -> Dict[str, float]:
+    """Micro-average per-sample confusion counts into corpus-level metrics."""
+    records = list(records)
+    if not records:
+        return {}
+
+    true_positives = sum(record["hierarchy_true_positives"] for record in records)
+    false_positives = sum(record["hierarchy_false_positives"] for record in records)
+    false_negatives = sum(record["hierarchy_false_negatives"] for record in records)
+    true_negatives = sum(record["hierarchy_true_negatives"] for record in records)
+
+    predicted_positives = true_positives + false_positives
+    actual_positives = true_positives + false_negatives
+    total = predicted_positives + false_negatives + true_negatives
+
+    precision = (
+        true_positives / predicted_positives if predicted_positives else float("nan")
+    )
+    recall = true_positives / actual_positives if actual_positives else float("nan")
+    if math.isnan(precision) or math.isnan(recall) or (precision + recall) == 0.0:
+        f1 = float("nan")
+    else:
+        f1 = 2.0 * precision * recall / (precision + recall)
+
+    return {
+        "hierarchy_count": float(len(records)),
+        "hierarchy_true_positives": true_positives,
+        "hierarchy_false_positives": false_positives,
+        "hierarchy_false_negatives": false_negatives,
+        "hierarchy_true_negatives": true_negatives,
+        "hierarchy_edge_precision": precision,
+        "hierarchy_edge_recall": recall,
+        "hierarchy_edge_f1": f1,
+        "hierarchy_edge_accuracy": (true_positives + true_negatives) / total
+        if total
+        else float("nan"),
+        "hierarchy_exact_match": float(
+            np.mean([record["hierarchy_exact_match"] for record in records])
+        ),
+    }
 
 
 def apply_pca_sign_convention(frame: np.ndarray) -> np.ndarray:
@@ -439,6 +692,8 @@ def evaluate(
     per_joint_metrics: Dict[int, Dict[str, list[float]]] = defaultdict(
         lambda: defaultdict(list)
     )
+    hierarchy_records: list[Dict[str, float]] = []
+    all_segmentation_metrics: Dict[str, list[float]] = defaultdict(list)
     sample_records = []
 
     model.eval()
@@ -519,12 +774,34 @@ def evaluate(
             add_metric_record(per_joint_metrics[gt_part_id], record)
             sample_joint_records[f"joint_{gt_part_id}"] = record
 
+        gt_structure = (
+            batch["part_structure_matrix"][0].detach().cpu().numpy()
+        )
+        hierarchy_record = evaluate_hierarchy(
+            prediction["motion_hierarchy"],
+            gt_structure,
+            num_parts,
+            mapping_gt_to_pred,
+        )
+        hierarchy_records.append(hierarchy_record)
+
+        segmentation_record = evaluate_segmentation(
+            points,
+            pred_part_ids,
+            gt_part_ids,
+            num_parts,
+            mapping_gt_to_pred,
+        )
+        add_metric_record(all_segmentation_metrics, segmentation_record)
+
         sample_path = batch["sample_path"][0]
         sample_records.append(
             {
                 "sample_index": batch_index,
                 "sample_path": sample_path,
                 "joint_metrics": sample_joint_records,
+                "hierarchy_metrics": hierarchy_record,
+                "segmentation_metrics": segmentation_record,
             }
         )
 
@@ -534,6 +811,8 @@ def evaluate(
             f"joint_{joint_id}": mean_metrics(metrics)
             for joint_id, metrics in sorted(per_joint_metrics.items())
         },
+        "hierarchy": summarize_hierarchy(hierarchy_records),
+        "segmentation": mean_metrics(all_segmentation_metrics),
         "samples": sample_records,
     }
 
@@ -542,8 +821,13 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--data-dir",
-        type=Path,
-        default=REPOSITORY_ROOT / "dataset_4k_points_partfield/test/samples",
+        type=str,
+        default=str(REPOSITORY_ROOT / "dataset*_4k_points_partfield/test/samples"),
+        help=(
+            "Evaluation sample directory, or a glob matching several dataset "
+            "roots, e.g. 'data/dataset*_4k_points_partfield/test/samples'. "
+            "Quote globs so the shell passes the pattern through."
+        ),
     )
     parser.add_argument(
         "--model-config",
@@ -588,7 +872,6 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     seed_everything(args.seed)
-    args.data_dir = args.data_dir.expanduser().resolve()
     args.model_config = args.model_config.expanduser().resolve()
     args.ckpt_path = args.ckpt_path.expanduser().resolve()
     args.output_json = args.output_json.expanduser().resolve()
@@ -608,7 +891,7 @@ def main() -> None:
 
     max_parts = int(model_config["max_parts"])
     input_dim = int(model_config["input_dim"])
-    dataset = ParticulateDataset_2p(
+    dataset, data_dirs = build_dataset(
         args.data_dir,
         encoder_points=args.encoder_points,
         decoder_points=args.decoder_points,
@@ -618,6 +901,10 @@ def main() -> None:
         seed=args.seed,
         validate_samples=not args.no_sample_validation,
         feature_key=args.feature_key,
+    )
+    print(
+        f"Eval samples from {len(data_dirs)} directory(ies): "
+        + ", ".join(str(directory) for directory in data_dirs)
     )
     loader = create_dataloader(dataset, args.seed)
     feature_extractor = (
@@ -642,6 +929,8 @@ def main() -> None:
     )
 
     print_metric_block("All joints average metrics", results["all_joints"])
+    print_metric_block("Segmentation average metrics", results["segmentation"])
+    print_metric_block("Motion hierarchy average metrics", results["hierarchy"])
     for joint_name, metrics in results["per_joint"].items():
         joint_id = joint_name.removeprefix("joint_")
         print_metric_block(f"joint:{joint_id} average metrics", metrics)
@@ -650,6 +939,7 @@ def main() -> None:
     output = {
         "checkpoint": str(args.ckpt_path),
         "data_dir": str(args.data_dir),
+        "data_dirs": [str(directory) for directory in data_dirs],
         "model_config": str(args.model_config),
         "prediction_frame": prediction_frame,
         "metrics": results,
