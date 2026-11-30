@@ -1,0 +1,1157 @@
+{
+  "runs": {
+    "2poses": {
+      "config": {
+        "arguments": {
+          "accumulation_steps": 1,
+          "batch_size": 3,
+          "decoder_points": 2048,
+          "device": "cuda:1",
+          "encoder_points": 4096,
+          "epochs": 50,
+          "feature_key": "partfield_features",
+          "feature_source": "cached",
+          "gradient_clip": 1.0,
+          "init_checkpoint": null,
+          "learning_rate": 0.0001,
+          "log_every": 10,
+          "loss_weights": {
+            "dice_loss": 1.0,
+            "motion_hierarchy_loss": 1.0,
+            "part_motion_axis_loss_prismatic": 1.0,
+            "part_motion_axis_loss_revolute": 1.0,
+            "part_motion_classification_loss": 1.0,
+            "part_motion_range_loss_prismatic": 1.0,
+            "part_motion_range_loss_revolute": 1.0,
+            "point_closest_point_on_axis_loss": 1.0,
+            "point_mask_loss": 1.0
+          },
+          "min_decoder_points_per_part": 64,
+          "model_config": "/home/aburaidah/particulate/configs/particulate-B.yaml",
+          "no_sample_validation": false,
+          "non_strict_init": false,
+          "num_workers": 4,
+          "output_dir": "/home/aburaidah/particulate/training_outputs/2poses",
+          "precision": "fp16",
+          "resume": null,
+          "run_matching": true,
+          "save_every": 1,
+          "seed": 42,
+          "train_dir": "/home/aburaidah/particulate/dataset_4k_points_partfield/train/samples",
+          "val_dir": "/home/aburaidah/particulate/dataset_4k_points_partfield/val/samples",
+          "validate_every": 1,
+          "warmup_ratio": 0.05,
+          "weight_decay": 0.01
+        },
+        "loss_weights": {
+          "dice_loss": 1.0,
+          "motion_hierarchy_loss": 1.0,
+          "part_motion_axis_loss_prismatic": 1.0,
+          "part_motion_axis_loss_revolute": 1.0,
+          "part_motion_classification_loss": 1.0,
+          "part_motion_range_loss_prismatic": 1.0,
+          "part_motion_range_loss_revolute": 1.0,
+          "point_closest_point_on_axis_loss": 1.0,
+          "point_mask_loss": 1.0
+        },
+        "model_config": {
+          "dropout": 0.1,
+          "input_dim": 448,
+          "max_parts": 16,
+          "model_size": "B",
+          "motion_representation": "per_point_closest",
+          "num_mask_hypotheses": 1,
+          "use_normals": true,
+          "use_part_id_embedding": true,
+          "use_point_features_for_motion_decoding": false,
+          "use_raw_coords": true
+        },
+        "train_samples": 900,
+        "val_samples": 200
+      },
+      "completed_epochs": 50,
+      "best_epoch": 12,
+      "best": {
+        "best_val_loss": 1.1342175364494325,
+        "elapsed_seconds": 243.76983952522278,
+        "epoch": 11,
+        "global_step": 3600,
+        "learning_rate": 9.045084971874738e-05,
+        "train": {
+          "dice_loss": 0.11207911365975937,
+          "motion_hierarchy_loss": 0.020031538617331535,
+          "part_motion_axis_loss_prismatic": 0.011710844288269679,
+          "part_motion_axis_loss_revolute": 0.10591281687219938,
+          "part_motion_classification_loss": 0.001743582609049857,
+          "part_motion_range_loss_prismatic": 0.010978482415278752,
+          "part_motion_range_loss_revolute": 0.021666173903892437,
+          "point_closest_point_on_axis_loss": 0.05388806463529666,
+          "point_mask_loss": 0.16614838117112715,
+          "total_loss": 0.5041589992741744
+        },
+        "val": {
+          "dice_loss": 0.21210163310170174,
+          "motion_hierarchy_loss": 0.1620923651562771,
+          "part_motion_axis_loss_prismatic": 0.0013486386090517043,
+          "part_motion_axis_loss_revolute": 0.16880687292665242,
+          "part_motion_classification_loss": 0.03620838127058505,
+          "part_motion_range_loss_prismatic": 0.0012514634057879449,
+          "part_motion_range_loss_revolute": 0.028685405207797884,
+          "point_closest_point_on_axis_loss": 0.05831582266837358,
+          "point_mask_loss": 0.4654069667309523,
+          "total_loss": 1.1342175364494325
+        }
+      },
+      "last": {
+        "best_val_loss": 1.1342175364494325,
+        "elapsed_seconds": 201.25971388816833,
+        "epoch": 49,
+        "global_step": 15000,
+        "learning_rate": 0.0,
+        "train": {
+          "dice_loss": 0.02708172774640843,
+          "motion_hierarchy_loss": 3.473141468399869e-05,
+          "part_motion_axis_loss_prismatic": 0.00048717641814922296,
+          "part_motion_axis_loss_revolute": 0.006123566799797118,
+          "part_motion_classification_loss": 1.4111277008321822e-06,
+          "part_motion_range_loss_prismatic": 0.0003690920459727446,
+          "part_motion_range_loss_revolute": 0.001483155350627688,
+          "point_closest_point_on_axis_loss": 0.0086694433245187,
+          "point_mask_loss": 0.036315464610233904,
+          "total_loss": 0.08056576908255617
+        },
+        "val": {
+          "dice_loss": 0.1939862696826458,
+          "motion_hierarchy_loss": 0.33747230530375644,
+          "part_motion_axis_loss_prismatic": 0.00015823365189135074,
+          "part_motion_axis_loss_revolute": 0.12212211121805013,
+          "part_motion_classification_loss": 0.04994075062052232,
+          "part_motion_range_loss_prismatic": 0.00040288399904966357,
+          "part_motion_range_loss_revolute": 0.005232809649896808,
+          "point_closest_point_on_axis_loss": 0.03288285958580673,
+          "point_mask_loss": 0.9101110249757767,
+          "total_loss": 1.6523092468082905
+        }
+      },
+      "group_minima": {
+        "segmentation": {
+          "epoch": 15,
+          "loss": 0.6555798165127635
+        },
+        "hierarchy": {
+          "epoch": 11,
+          "loss": 0.15918725868339406
+        },
+        "motion": {
+          "epoch": 49,
+          "loss": 0.16077181847358588
+        }
+      },
+      "logged_hours": 3.0934598706828225,
+      "best_equal_weight_sum": 1.1342175490771798
+    },
+    "2poses_all": {
+      "config": {
+        "arguments": {
+          "accumulation_steps": 1,
+          "batch_size": 3,
+          "decoder_points": 2048,
+          "device": "cuda:1",
+          "encoder_points": 4096,
+          "epochs": 30,
+          "feature_key": "partfield_features",
+          "feature_source": "cached",
+          "gradient_clip": 1.0,
+          "init_checkpoint": null,
+          "learning_rate": 0.0001,
+          "log_dir": null,
+          "log_every": 10,
+          "loss_weights": {
+            "dice_loss": 1.0,
+            "motion_hierarchy_loss": 1.0,
+            "part_motion_axis_loss_prismatic": 1.0,
+            "part_motion_axis_loss_revolute": 1.0,
+            "part_motion_classification_loss": 1.0,
+            "part_motion_range_loss_prismatic": 1.0,
+            "part_motion_range_loss_revolute": 1.0,
+            "point_closest_point_on_axis_loss": 1.0,
+            "point_mask_loss": 1.0
+          },
+          "min_decoder_points_per_part": 64,
+          "model_config": "/home/aburaidah/particulate/configs/particulate-B.yaml",
+          "no_sample_validation": false,
+          "non_strict_init": false,
+          "num_workers": 4,
+          "output_dir": "/home/aburaidah/particulate/training_outputs/2poses_all",
+          "precision": "bf16",
+          "resume": null,
+          "run_matching": true,
+          "save_every": 1,
+          "seed": 42,
+          "tensorboard": true,
+          "train_dir": "data/dataset*_4k_points_partfield/train/samples",
+          "val_dir": "data/dataset*_4k_points_partfield/val/samples",
+          "validate_every": 1,
+          "warmup_ratio": 0.05,
+          "weight_decay": 0.01
+        },
+        "loss_weights": {
+          "dice_loss": 1.0,
+          "motion_hierarchy_loss": 1.0,
+          "part_motion_axis_loss_prismatic": 1.0,
+          "part_motion_axis_loss_revolute": 1.0,
+          "part_motion_classification_loss": 1.0,
+          "part_motion_range_loss_prismatic": 1.0,
+          "part_motion_range_loss_revolute": 1.0,
+          "point_closest_point_on_axis_loss": 1.0,
+          "point_mask_loss": 1.0
+        },
+        "model_config": {
+          "dropout": 0.1,
+          "input_dim": 448,
+          "max_parts": 16,
+          "model_size": "B",
+          "motion_representation": "per_point_closest",
+          "num_mask_hypotheses": 1,
+          "use_normals": true,
+          "use_part_id_embedding": true,
+          "use_point_features_for_motion_decoding": false,
+          "use_raw_coords": true
+        },
+        "num_parameters": 152505619,
+        "num_trainable_parameters": 152505619,
+        "train_dirs": [
+          "/home/aburaidah/particulate/data/dataset1_4k_points_partfield/train/samples",
+          "/home/aburaidah/particulate/data/dataset2_4k_points_partfield/train/samples"
+        ],
+        "train_samples": 1300,
+        "val_dirs": [
+          "/home/aburaidah/particulate/data/dataset1_4k_points_partfield/val/samples",
+          "/home/aburaidah/particulate/data/dataset2_4k_points_partfield/val/samples"
+        ],
+        "val_samples": 300
+      },
+      "completed_epochs": 18,
+      "best_epoch": 11,
+      "best": {
+        "avg_train_seconds": 448.29359542239797,
+        "avg_val_seconds": 43.253061988136984,
+        "best_val_loss": 1.2844170233607293,
+        "elapsed_seconds": 534.0956959724426,
+        "epoch": 10,
+        "global_step": 4774,
+        "learning_rate": 7.500000000000001e-05,
+        "train": {
+          "dice_loss": 0.10173753410004653,
+          "motion_hierarchy_loss": 0.007559748537683985,
+          "part_motion_axis_loss_prismatic": 0.026926825863237563,
+          "part_motion_axis_loss_revolute": 0.09914128506412873,
+          "part_motion_classification_loss": 0.0015136387273567537,
+          "part_motion_range_loss_prismatic": 0.026973044605782398,
+          "part_motion_range_loss_revolute": 0.020879539254193124,
+          "point_closest_point_on_axis_loss": 0.05208359080868272,
+          "point_mask_loss": 0.14870479413236562,
+          "total_loss": 0.4855200016498566
+        },
+        "train_seconds": 447.71969509124756,
+        "val": {
+          "dice_loss": 0.2017388812825084,
+          "motion_hierarchy_loss": 0.29488546673586824,
+          "part_motion_axis_loss_prismatic": 0.013133184332400561,
+          "part_motion_axis_loss_revolute": 0.17079325826838612,
+          "part_motion_classification_loss": 0.07483630041163451,
+          "part_motion_range_loss_prismatic": 0.020105088762938976,
+          "part_motion_range_loss_revolute": 0.03094585793092847,
+          "point_closest_point_on_axis_loss": 0.057670036889612676,
+          "point_mask_loss": 0.4203089628368616,
+          "total_loss": 1.2844170233607293
+        },
+        "val_seconds": 43.21001386642456
+      },
+      "last": {
+        "avg_train_seconds": 448.8537597523795,
+        "avg_val_seconds": 46.152248568005035,
+        "best_val_loss": 1.2844170233607293,
+        "elapsed_seconds": 558.1913607120514,
+        "epoch": 17,
+        "global_step": 7812,
+        "learning_rate": 3.772572564296005e-05,
+        "train": {
+          "dice_loss": 0.06702879253488321,
+          "motion_hierarchy_loss": 0.005492479363329039,
+          "part_motion_axis_loss_prismatic": 0.0162628707751775,
+          "part_motion_axis_loss_revolute": 0.048371036706420664,
+          "part_motion_classification_loss": 0.0010213617146061875,
+          "part_motion_range_loss_prismatic": 0.015072138576696698,
+          "part_motion_range_loss_revolute": 0.011282767556213703,
+          "point_closest_point_on_axis_loss": 0.03135951773048593,
+          "point_mask_loss": 0.09493845296593813,
+          "total_loss": 0.2908294174992121
+        },
+        "train_seconds": 448.57648825645447,
+        "val": {
+          "dice_loss": 0.19310147371143102,
+          "motion_hierarchy_loss": 0.34981490194008075,
+          "part_motion_axis_loss_prismatic": 0.014818501835688948,
+          "part_motion_axis_loss_revolute": 0.15390160424634813,
+          "part_motion_classification_loss": 0.09426411811357639,
+          "part_motion_range_loss_prismatic": 0.020212355069816113,
+          "part_motion_range_loss_revolute": 0.016512686302885413,
+          "point_closest_point_on_axis_loss": 0.045425617713481185,
+          "point_mask_loss": 0.5382215865701437,
+          "total_loss": 1.4262728445231914
+        },
+        "val_seconds": 80.77466630935669
+      },
+      "group_minima": {
+        "segmentation": {
+          "epoch": 11,
+          "loss": 0.62204784411937
+        },
+        "hierarchy": {
+          "epoch": 8,
+          "loss": 0.2388149837050378
+        },
+        "motion": {
+          "epoch": 18,
+          "loss": 0.25087076516821977
+        }
+      },
+      "logged_hours": 2.6469612449407576,
+      "best_equal_weight_sum": 1.2844170374511394
+    },
+    "2poses_all2": {
+      "config": {
+        "arguments": {
+          "accumulation_steps": 1,
+          "batch_size": 3,
+          "decoder_points": 2048,
+          "device": "cuda:1",
+          "encoder_points": 4096,
+          "epochs": 50,
+          "feature_key": "partfield_features",
+          "feature_source": "cached",
+          "gradient_clip": 1.0,
+          "init_checkpoint": null,
+          "learning_rate": 0.0001,
+          "log_dir": null,
+          "log_every": 10,
+          "loss_weights": {
+            "dice_loss": 1.0,
+            "motion_hierarchy_loss": 0.5,
+            "part_motion_axis_loss_prismatic": 2.0,
+            "part_motion_axis_loss_revolute": 2.0,
+            "part_motion_classification_loss": 0.5,
+            "part_motion_range_loss_prismatic": 1.0,
+            "part_motion_range_loss_revolute": 1.0,
+            "point_closest_point_on_axis_loss": 2.0,
+            "point_mask_loss": 0.5
+          },
+          "min_decoder_points_per_part": 64,
+          "model_config": "/home/aburaidah/particulate/configs/particulate-B.yaml",
+          "no_sample_validation": false,
+          "non_strict_init": false,
+          "num_workers": 4,
+          "output_dir": "/home/aburaidah/particulate/training_outputs/2poses_all2",
+          "precision": "bf16",
+          "resume": null,
+          "run_matching": true,
+          "save_every": 1,
+          "seed": 42,
+          "tensorboard": true,
+          "train_dir": "data/dataset*_4k_points_partfield/train/samples",
+          "val_dir": "data/dataset*_4k_points_partfield/val/samples",
+          "validate_every": 1,
+          "warmup_ratio": 0.05,
+          "weight_decay": 0.01
+        },
+        "loss_weights": {
+          "dice_loss": 1.0,
+          "motion_hierarchy_loss": 0.5,
+          "part_motion_axis_loss_prismatic": 2.0,
+          "part_motion_axis_loss_revolute": 2.0,
+          "part_motion_classification_loss": 0.5,
+          "part_motion_range_loss_prismatic": 1.0,
+          "part_motion_range_loss_revolute": 1.0,
+          "point_closest_point_on_axis_loss": 2.0,
+          "point_mask_loss": 0.5
+        },
+        "model_config": {
+          "dropout": 0.1,
+          "input_dim": 448,
+          "max_parts": 16,
+          "model_size": "B",
+          "motion_representation": "per_point_closest",
+          "num_mask_hypotheses": 1,
+          "use_normals": true,
+          "use_part_id_embedding": true,
+          "use_point_features_for_motion_decoding": false,
+          "use_raw_coords": true
+        },
+        "num_parameters": 152505619,
+        "num_trainable_parameters": 152505619,
+        "train_dirs": [
+          "/home/aburaidah/particulate/data/dataset1_4k_points_partfield/train/samples",
+          "/home/aburaidah/particulate/data/dataset2_4k_points_partfield/train/samples"
+        ],
+        "train_samples": 1300,
+        "val_dirs": [
+          "/home/aburaidah/particulate/data/dataset1_4k_points_partfield/val/samples",
+          "/home/aburaidah/particulate/data/dataset2_4k_points_partfield/val/samples"
+        ],
+        "val_samples": 300
+      },
+      "completed_epochs": 50,
+      "best_epoch": 15,
+      "best": {
+        "avg_train_seconds": 450.30035548210145,
+        "avg_val_seconds": 43.71637767155965,
+        "best_losses": {
+          "hierarchy": 0.2917377551048776,
+          "motion": 0.2602915498707443,
+          "segmentation": 0.6762445265427232,
+          "total": 1.1525857710838319
+        },
+        "best_val_loss": 1.1525857710838319,
+        "elapsed_seconds": 508.8790023326874,
+        "epoch": 14,
+        "global_step": 6510,
+        "learning_rate": 8.386407858128706e-05,
+        "monitored": {
+          "hierarchy": 0.40714259616548587,
+          "motion": 0.2602915498707443,
+          "segmentation": 0.7287511357292533,
+          "total": 1.1525857710838319
+        },
+        "train": {
+          "dice_loss": 0.07282375074779758,
+          "motion_hierarchy_loss": 0.006870428681718645,
+          "part_motion_axis_loss_prismatic": 0.02360662896436854,
+          "part_motion_axis_loss_revolute": 0.059429439286916304,
+          "part_motion_classification_loss": 0.0006377770791025866,
+          "part_motion_range_loss_prismatic": 0.026329138327676516,
+          "part_motion_range_loss_revolute": 0.017389082469117755,
+          "point_closest_point_on_axis_loss": 0.041198254858071985,
+          "point_mask_loss": 0.12005671031773091,
+          "total_loss": 0.4287930757036576
+        },
+        "train_seconds": 448.822598695755,
+        "val": {
+          "dice_loss": 0.19527328748255968,
+          "motion_hierarchy_loss": 0.34766253970068645,
+          "part_motion_axis_loss_prismatic": 0.016282467618584633,
+          "part_motion_axis_loss_revolute": 0.16312469445168973,
+          "part_motion_classification_loss": 0.05948005646479942,
+          "part_motion_range_loss_prismatic": 0.01911642275750637,
+          "part_motion_range_loss_revolute": 0.014464412974193692,
+          "point_closest_point_on_axis_loss": 0.04730355206876993,
+          "point_mask_loss": 0.5334778482466936,
+          "total_loss": 1.1525857710838319
+        },
+        "val_seconds": 42.96257829666138
+      },
+      "last": {
+        "avg_train_seconds": 449.74066968917845,
+        "avg_val_seconds": 45.09723809719085,
+        "best_losses": {
+          "hierarchy": 0.2917377551048776,
+          "motion": 0.20813637298881074,
+          "segmentation": 0.6762445265427232,
+          "total": 1.1525857710838319
+        },
+        "best_val_loss": 1.1525857710838319,
+        "elapsed_seconds": 505.5601108074188,
+        "epoch": 49,
+        "global_step": 21700,
+        "learning_rate": 0.0,
+        "monitored": {
+          "hierarchy": 0.5661799154408409,
+          "motion": 0.23943752424776904,
+          "segmentation": 1.205275268163532,
+          "total": 1.423549614995718
+        },
+        "train": {
+          "dice_loss": 0.022514176657423376,
+          "motion_hierarchy_loss": 2.839420108080923e-05,
+          "part_motion_axis_loss_prismatic": 0.0009712445664291199,
+          "part_motion_axis_loss_revolute": 0.0032737676189460146,
+          "part_motion_classification_loss": 1.9506516975280435e-06,
+          "part_motion_range_loss_prismatic": 0.001423852229043125,
+          "part_motion_range_loss_revolute": 0.0024718002820288978,
+          "point_closest_point_on_axis_loss": 0.006157987436208014,
+          "point_mask_loss": 0.033472062612238986,
+          "total_loss": 0.06396703164021557
+        },
+        "train_seconds": 449.5786409378052,
+        "val": {
+          "dice_loss": 0.18419705195352434,
+          "motion_hierarchy_loss": 0.46738293601313047,
+          "part_motion_axis_loss_prismatic": 0.026618152209412074,
+          "part_motion_axis_loss_revolute": 0.14971546583343298,
+          "part_motion_classification_loss": 0.09879697942771049,
+          "part_motion_range_loss_prismatic": 0.016952847056090833,
+          "part_motion_range_loss_revolute": 0.016198703795671465,
+          "point_closest_point_on_axis_loss": 0.029952355353161694,
+          "point_mask_loss": 1.0210782162100076,
+          "total_loss": 1.423549614995718
+        },
+        "val_seconds": 50.36011362075806
+      },
+      "group_minima": {
+        "segmentation": {
+          "epoch": 10,
+          "loss": 0.6762445265427232
+        },
+        "hierarchy": {
+          "epoch": 4,
+          "loss": 0.2917377551048776
+        },
+        "motion": {
+          "epoch": 38,
+          "loss": 0.20813637298881074
+        }
+      },
+      "logged_hours": 7.028244332936075,
+      "best_equal_weight_sum": 1.3961852817654834
+    }
+  },
+  "datasets": {
+    "dataset1_4k_points_partfield/train": {
+      "samples": 900,
+      "unique_objects": 152,
+      "categories": {
+        "serial_elbow_arm": 126,
+        "monitor_mount": 74,
+        "articulated_task_lamp": 138,
+        "astronomical_telescope_on_tripod": 74,
+        "robotic_arms": 98,
+        "cctv_mast_with_pantilt_camera_head": 69,
+        "cantilever_articulated_arm": 113,
+        "studio_spotlight_on_yoke": 123,
+        "tv_wall_mount": 73,
+        "ring_light_on_stand": 12
+      },
+      "part_counts": {
+        "2": 28,
+        "3": 412,
+        "4": 289,
+        "5": 171
+      },
+      "mean_parts": 3.67,
+      "motion_classes_reference": {
+        "0": 900,
+        "1": 2383,
+        "2": 20
+      },
+      "point_shapes": [
+        [
+          4096,
+          3
+        ]
+      ],
+      "feature_shapes_dtypes": [
+        [
+          [
+            4096,
+            448
+          ],
+          "float16"
+        ]
+      ],
+      "cached_sample_gib": 5.827937440946698,
+      "points_both_poses": 7372800,
+      "points_per_part_min": 256,
+      "points_per_part_max": 3560,
+      "coordinate_min": -0.5,
+      "coordinate_max": 0.5,
+      "nonfinite_geometry_poses": 0,
+      "non_sequential_chain_samples": 0,
+      "revolute_limits_unique": [
+        [
+          0.0,
+          1.5707963705062866
+        ]
+      ],
+      "prismatic_limit_width_m_minmax": [
+        0.01605546474456787,
+        0.03198256343603134
+      ],
+      "normalization_scale_minmax": [
+        4.943326950073242,
+        12.734086036682129
+      ],
+      "missing_stored_object_paths": 900,
+      "missing_local_staging_paths": 0,
+      "unique_geometry_pairs": 898
+    },
+    "dataset1_4k_points_partfield/val": {
+      "samples": 200,
+      "unique_objects": 33,
+      "categories": {
+        "robotic_arms": 22,
+        "studio_spotlight_on_yoke": 31,
+        "serial_elbow_arm": 29,
+        "tv_wall_mount": 17,
+        "cctv_mast_with_pantilt_camera_head": 19,
+        "cantilever_articulated_arm": 35,
+        "monitor_mount": 16,
+        "articulated_task_lamp": 25,
+        "astronomical_telescope_on_tripod": 6
+      },
+      "part_counts": {
+        "3": 76,
+        "4": 81,
+        "5": 43
+      },
+      "mean_parts": 3.835,
+      "motion_classes_reference": {
+        "0": 200,
+        "1": 566,
+        "2": 1
+      },
+      "point_shapes": [
+        [
+          4096,
+          3
+        ]
+      ],
+      "feature_shapes_dtypes": [
+        [
+          [
+            4096,
+            448
+          ],
+          "float16"
+        ]
+      ],
+      "cached_sample_gib": 1.2939759427681565,
+      "points_both_poses": 1638400,
+      "points_per_part_min": 256,
+      "points_per_part_max": 3584,
+      "coordinate_min": -0.5,
+      "coordinate_max": 0.5,
+      "nonfinite_geometry_poses": 0,
+      "non_sequential_chain_samples": 0,
+      "revolute_limits_unique": [
+        [
+          0.0,
+          1.5707963705062866
+        ]
+      ],
+      "prismatic_limit_width_m_minmax": [
+        0.02801932767033577,
+        0.02801932767033577
+      ],
+      "normalization_scale_minmax": [
+        4.948989391326904,
+        12.30412769317627
+      ],
+      "missing_stored_object_paths": 200,
+      "missing_local_staging_paths": 0,
+      "unique_geometry_pairs": 198
+    },
+    "dataset1_4k_points_partfield/test": {
+      "samples": 200,
+      "unique_objects": 38,
+      "categories": {
+        "cantilever_articulated_arm": 30,
+        "cctv_mast_with_pantilt_camera_head": 8,
+        "articulated_task_lamp": 38,
+        "monitor_mount": 13,
+        "astronomical_telescope_on_tripod": 11,
+        "studio_spotlight_on_yoke": 23,
+        "robotic_arms": 22,
+        "ring_light_on_stand": 7,
+        "tv_wall_mount": 19,
+        "serial_elbow_arm": 29
+      },
+      "part_counts": {
+        "2": 5,
+        "3": 70,
+        "4": 83,
+        "5": 42
+      },
+      "mean_parts": 3.81,
+      "motion_classes_reference": {
+        "0": 200,
+        "1": 546,
+        "2": 16
+      },
+      "point_shapes": [
+        [
+          4096,
+          3
+        ]
+      ],
+      "feature_shapes_dtypes": [
+        [
+          [
+            4096,
+            448
+          ],
+          "float16"
+        ]
+      ],
+      "cached_sample_gib": 1.2945407889783382,
+      "points_both_poses": 1638400,
+      "points_per_part_min": 256,
+      "points_per_part_max": 3363,
+      "coordinate_min": -0.5,
+      "coordinate_max": 0.5,
+      "nonfinite_geometry_poses": 0,
+      "non_sequential_chain_samples": 0,
+      "revolute_limits_unique": [
+        [
+          0.0,
+          1.5707963705062866
+        ]
+      ],
+      "prismatic_limit_width_m_minmax": [
+        0.007052663713693619,
+        0.0287266094237566
+      ],
+      "normalization_scale_minmax": [
+        5.272887706756592,
+        12.605244636535645
+      ],
+      "missing_stored_object_paths": 200,
+      "missing_local_staging_paths": 0,
+      "unique_geometry_pairs": 199
+    },
+    "dataset2_4k_points_partfield/train": {
+      "samples": 400,
+      "unique_objects": 70,
+      "categories": {
+        "orthogonal_xy_stage": 128,
+        "parabolic_dish_on_azimuth_elevation_mount": 98,
+        "laptop_stand_with_articulated_height_adjustment": 87,
+        "xyz_cartesian_stage": 87
+      },
+      "part_counts": {
+        "3": 302,
+        "4": 98
+      },
+      "mean_parts": 3.245,
+      "motion_classes_reference": {
+        "0": 400,
+        "2": 583,
+        "1": 315
+      },
+      "point_shapes": [
+        [
+          4096,
+          3
+        ]
+      ],
+      "feature_shapes_dtypes": [
+        [
+          [
+            4096,
+            448
+          ],
+          "float16"
+        ]
+      ],
+      "cached_sample_gib": 2.5822920547798276,
+      "points_both_poses": 3276800,
+      "points_per_part_min": 256,
+      "points_per_part_max": 2853,
+      "coordinate_min": -0.5,
+      "coordinate_max": 0.5,
+      "nonfinite_geometry_poses": 0,
+      "non_sequential_chain_samples": 0,
+      "revolute_limits_unique": [
+        [
+          0.0,
+          1.5707963705062866
+        ]
+      ],
+      "prismatic_limit_width_m_minmax": [
+        0.011394337750971317,
+        0.09405393153429031
+      ],
+      "normalization_scale_minmax": [
+        5.047610759735107,
+        11.202394485473633
+      ],
+      "missing_stored_object_paths": 400,
+      "missing_local_staging_paths": 0,
+      "unique_geometry_pairs": 400
+    },
+    "dataset2_4k_points_partfield/val": {
+      "samples": 100,
+      "unique_objects": 16,
+      "categories": {
+        "xyz_cartesian_stage": 19,
+        "orthogonal_xy_stage": 34,
+        "laptop_stand_with_articulated_height_adjustment": 21,
+        "parabolic_dish_on_azimuth_elevation_mount": 26
+      },
+      "part_counts": {
+        "3": 64,
+        "4": 36
+      },
+      "mean_parts": 3.36,
+      "motion_classes_reference": {
+        "0": 100,
+        "2": 138,
+        "1": 98
+      },
+      "point_shapes": [
+        [
+          4096,
+          3
+        ]
+      ],
+      "feature_shapes_dtypes": [
+        [
+          [
+            4096,
+            448
+          ],
+          "float16"
+        ]
+      ],
+      "cached_sample_gib": 0.6456446386873722,
+      "points_both_poses": 819200,
+      "points_per_part_min": 283,
+      "points_per_part_max": 2455,
+      "coordinate_min": -0.5,
+      "coordinate_max": 0.5,
+      "nonfinite_geometry_poses": 0,
+      "non_sequential_chain_samples": 0,
+      "revolute_limits_unique": [
+        [
+          0.0,
+          1.5707963705062866
+        ]
+      ],
+      "prismatic_limit_width_m_minmax": [
+        0.02077319473028183,
+        0.08510150760412216
+      ],
+      "normalization_scale_minmax": [
+        5.584892272949219,
+        14.91236400604248
+      ],
+      "missing_stored_object_paths": 100,
+      "missing_local_staging_paths": 0,
+      "unique_geometry_pairs": 100
+    },
+    "dataset2_4k_points_partfield/test": {
+      "samples": 100,
+      "unique_objects": 17,
+      "categories": {
+        "parabolic_dish_on_azimuth_elevation_mount": 24,
+        "orthogonal_xy_stage": 34,
+        "xyz_cartesian_stage": 25,
+        "laptop_stand_with_articulated_height_adjustment": 17
+      },
+      "part_counts": {
+        "3": 67,
+        "4": 33
+      },
+      "mean_parts": 3.33,
+      "motion_classes_reference": {
+        "0": 100,
+        "1": 81,
+        "2": 152
+      },
+      "point_shapes": [
+        [
+          4096,
+          3
+        ]
+      ],
+      "feature_shapes_dtypes": [
+        [
+          [
+            4096,
+            448
+          ],
+          "float16"
+        ]
+      ],
+      "cached_sample_gib": 0.6454970808699727,
+      "points_both_poses": 819200,
+      "points_per_part_min": 315,
+      "points_per_part_max": 2535,
+      "coordinate_min": -0.5,
+      "coordinate_max": 0.5,
+      "nonfinite_geometry_poses": 0,
+      "non_sequential_chain_samples": 0,
+      "revolute_limits_unique": [
+        [
+          0.0,
+          1.5707963705062866
+        ]
+      ],
+      "prismatic_limit_width_m_minmax": [
+        0.014471102505922318,
+        0.09144257754087448
+      ],
+      "normalization_scale_minmax": [
+        5.580227375030518,
+        8.817438125610352
+      ],
+      "missing_stored_object_paths": 100,
+      "missing_local_staging_paths": 0,
+      "unique_geometry_pairs": 100
+    }
+  },
+  "evaluations": {
+    "metrics_2poses_test.json": {
+      "metadata": {
+        "checkpoint": "/home/aburaidah/particulate/training_outputs/2poses/latest_model.pt",
+        "data_dir": "/home/aburaidah/particulate/dataset_4k_points_partfield/test/samples",
+        "model_config": "/home/aburaidah/particulate/configs/particulate-B.yaml",
+        "prediction_frame": "global"
+      },
+      "saved_aggregate": {
+        "all_joints": {
+          "count": 1.0,
+          "matched": 0.9715302491103203,
+          "motion_class_accuracy": 0.9448398576512456,
+          "prismatic_axis_angle_deg": 18.85835179663721,
+          "prismatic_range_l1": 0.08372191851958632,
+          "revolute_axis_angle_deg": 10.459022346961248,
+          "revolute_axis_line_distance": 0.04211751983422888,
+          "revolute_range_l1": 0.002855794580723598
+        },
+        "per_joint": {
+          "joint_1": {
+            "count": 1.0,
+            "matched": 0.995,
+            "motion_class_accuracy": 0.985,
+            "prismatic_axis_angle_deg": 1.466583096186047,
+            "prismatic_range_l1": 0.031034983694553375,
+            "revolute_axis_angle_deg": 5.628305981225776,
+            "revolute_axis_line_distance": 0.03703351581294829,
+            "revolute_range_l1": 0.0022330802991443
+          },
+          "joint_2": {
+            "count": 1.0,
+            "matched": 0.9487179487179487,
+            "motion_class_accuracy": 0.9384615384615385,
+            "revolute_axis_angle_deg": 8.648395223345904,
+            "revolute_axis_line_distance": 0.046694282401446435,
+            "revolute_range_l1": 0.0026062101478109487
+          },
+          "joint_3": {
+            "count": 1.0,
+            "matched": 0.96,
+            "motion_class_accuracy": 0.872,
+            "prismatic_axis_angle_deg": 32.385283008099215,
+            "prismatic_range_l1": 0.12470064560572307,
+            "revolute_axis_angle_deg": 16.15188278593471,
+            "revolute_axis_line_distance": 0.049625544515283226,
+            "revolute_range_l1": 0.003583772686889043
+          },
+          "joint_4": {
+            "count": 1.0,
+            "matched": 1.0,
+            "motion_class_accuracy": 1.0,
+            "revolute_axis_angle_deg": 25.542112861936857,
+            "revolute_axis_line_distance": 0.02535649501407636,
+            "revolute_range_l1": 0.004877906303764099
+          }
+        }
+      },
+      "subsets": {
+        "all": {
+          "samples": 200,
+          "joint_metrics": {
+            "count": 1.0,
+            "matched": 0.9715302491103203,
+            "motion_class_accuracy": 0.9448398576512456,
+            "revolute_axis_angle_deg": 10.459022346961248,
+            "revolute_axis_line_distance": 0.04211751983422888,
+            "revolute_range_l1": 0.002855794580723598,
+            "prismatic_axis_angle_deg": 18.85835179663721,
+            "prismatic_range_l1": 0.08372191851958632
+          },
+          "segmentation": {}
+        }
+      }
+    },
+    "metrics.json": {
+      "metadata": {
+        "checkpoint": "/home/aburaidah/particulate/training_outputs/2poses_all2/latest_model.pt",
+        "data_dir": "data/dataset*_4k_points_partfield/test/samples",
+        "data_dirs": [
+          "/home/aburaidah/particulate/data/dataset1_4k_points_partfield/test/samples",
+          "/home/aburaidah/particulate/data/dataset2_4k_points_partfield/test/samples"
+        ],
+        "model_config": "/home/aburaidah/particulate/configs/particulate-B.yaml",
+        "prediction_frame": "global"
+      },
+      "saved_aggregate": {
+        "all_joints": {
+          "count": 1.0,
+          "matched": 0.9811320754716981,
+          "motion_class_accuracy": 0.9547169811320755,
+          "prismatic_axis_angle_deg": 3.144678683407046,
+          "prismatic_range_l1": 0.03095872961317322,
+          "revolute_axis_angle_deg": 8.035990670390472,
+          "revolute_axis_line_distance": 0.036223004657483696,
+          "revolute_range_l1": 0.004123498889575012
+        },
+        "hierarchy": {
+          "hierarchy_count": 300.0,
+          "hierarchy_edge_accuracy": 0.9699738903394256,
+          "hierarchy_edge_f1": 0.9414012738853502,
+          "hierarchy_edge_precision": 0.9535483870967741,
+          "hierarchy_edge_recall": 0.929559748427673,
+          "hierarchy_exact_match": 0.8766666666666667,
+          "hierarchy_false_negatives": 56.0,
+          "hierarchy_false_positives": 36.0,
+          "hierarchy_true_negatives": 2233.0,
+          "hierarchy_true_positives": 739.0
+        },
+        "per_joint": {
+          "joint_1": {
+            "count": 1.0,
+            "matched": 1.0,
+            "motion_class_accuracy": 0.98,
+            "prismatic_axis_angle_deg": 0.25290645832779773,
+            "prismatic_range_l1": 0.028390276618301867,
+            "revolute_axis_angle_deg": 2.3974943270495612,
+            "revolute_axis_line_distance": 0.02055969456496332,
+            "revolute_range_l1": 0.0033645649523370794
+          },
+          "joint_2": {
+            "count": 1.0,
+            "matched": 0.9796610169491525,
+            "motion_class_accuracy": 0.9661016949152542,
+            "prismatic_axis_angle_deg": 3.1923397053512472,
+            "prismatic_range_l1": 0.021085700620028933,
+            "revolute_axis_angle_deg": 8.968120666839638,
+            "revolute_axis_line_distance": 0.04865162200748604,
+            "revolute_range_l1": 0.0049671075347325075
+          },
+          "joint_3": {
+            "count": 1.0,
+            "matched": 0.9430379746835443,
+            "motion_class_accuracy": 0.8734177215189873,
+            "prismatic_axis_angle_deg": 9.440882112413979,
+            "prismatic_range_l1": 0.053757043884081,
+            "revolute_axis_angle_deg": 12.636449133690812,
+            "revolute_axis_line_distance": 0.045601561505994925,
+            "revolute_range_l1": 0.00391867994128362
+          },
+          "joint_4": {
+            "count": 1.0,
+            "matched": 1.0,
+            "motion_class_accuracy": 1.0,
+            "revolute_axis_angle_deg": 20.177800431927377,
+            "revolute_axis_line_distance": 0.026392736627430163,
+            "revolute_range_l1": 0.00413026856923742
+          }
+        },
+        "segmentation": {
+          "segmentation_count": 3.65,
+          "segmentation_giou": 0.6675410325165084,
+          "segmentation_matched_fraction": 0.9862777777777777,
+          "segmentation_miou": 0.7589171996196282,
+          "segmentation_point_accuracy": 0.8804427083333334
+        }
+      },
+      "subsets": {
+        "all": {
+          "samples": 300,
+          "joint_metrics": {
+            "count": 1.0,
+            "matched": 0.9811320754716981,
+            "motion_class_accuracy": 0.9547169811320755,
+            "revolute_axis_angle_deg": 8.035990670390472,
+            "revolute_axis_line_distance": 0.036223004657483696,
+            "revolute_range_l1": 0.004123498889575012,
+            "prismatic_axis_angle_deg": 3.144678683407046,
+            "prismatic_range_l1": 0.03095872961317322
+          },
+          "segmentation": {
+            "segmentation_count": 3.65,
+            "segmentation_giou": 0.6675410325165084,
+            "segmentation_matched_fraction": 0.9862777777777777,
+            "segmentation_miou": 0.7589171996196282,
+            "segmentation_point_accuracy": 0.8804427083333334
+          }
+        },
+        "dataset1": {
+          "samples": 200,
+          "joint_metrics": {
+            "count": 1.0,
+            "matched": 0.9750889679715302,
+            "motion_class_accuracy": 0.9377224199288257,
+            "revolute_axis_angle_deg": 6.639160551734392,
+            "revolute_axis_line_distance": 0.03602638964347196,
+            "revolute_range_l1": 0.004296969550598721,
+            "prismatic_axis_angle_deg": 8.966237451372354,
+            "prismatic_range_l1": 0.06431558006443083
+          },
+          "segmentation": {
+            "segmentation_count": 3.81,
+            "segmentation_giou": 0.6451978863799852,
+            "segmentation_matched_fraction": 0.9806666666666666,
+            "segmentation_miou": 0.7416176312888908,
+            "segmentation_point_accuracy": 0.8693701171875
+          }
+        },
+        "dataset2": {
+          "samples": 100,
+          "joint_metrics": {
+            "count": 1.0,
+            "matched": 0.9957081545064378,
+            "motion_class_accuracy": 0.9957081545064378,
+            "revolute_axis_angle_deg": 17.132846818138187,
+            "revolute_axis_line_distance": 0.037530494500661725,
+            "revolute_range_l1": 0.0029699189937673507,
+            "prismatic_axis_angle_deg": 2.5318830236212237,
+            "prismatic_range_l1": 0.027447482197251367
+          },
+          "segmentation": {
+            "segmentation_count": 3.33,
+            "segmentation_giou": 0.7122273247895551,
+            "segmentation_matched_fraction": 0.9975,
+            "segmentation_miou": 0.7935163362811027,
+            "segmentation_point_accuracy": 0.902587890625
+          }
+        }
+      }
+    }
+  },
+  "cross_split_object_overlaps": {
+    "dataset1_4k_points_partfield/train vs dataset1_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/train vs dataset1_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/train vs dataset2_4k_points_partfield/train": 0,
+    "dataset1_4k_points_partfield/train vs dataset2_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/train vs dataset2_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/val vs dataset1_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/val vs dataset2_4k_points_partfield/train": 0,
+    "dataset1_4k_points_partfield/val vs dataset2_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/val vs dataset2_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/test vs dataset2_4k_points_partfield/train": 0,
+    "dataset1_4k_points_partfield/test vs dataset2_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/test vs dataset2_4k_points_partfield/test": 0,
+    "dataset2_4k_points_partfield/train vs dataset2_4k_points_partfield/val": 0,
+    "dataset2_4k_points_partfield/train vs dataset2_4k_points_partfield/test": 0,
+    "dataset2_4k_points_partfield/val vs dataset2_4k_points_partfield/test": 0
+  },
+  "cross_split_geometry_overlaps": {
+    "dataset1_4k_points_partfield/train vs dataset1_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/train vs dataset1_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/train vs dataset2_4k_points_partfield/train": 0,
+    "dataset1_4k_points_partfield/train vs dataset2_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/train vs dataset2_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/val vs dataset1_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/val vs dataset2_4k_points_partfield/train": 0,
+    "dataset1_4k_points_partfield/val vs dataset2_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/val vs dataset2_4k_points_partfield/test": 0,
+    "dataset1_4k_points_partfield/test vs dataset2_4k_points_partfield/train": 0,
+    "dataset1_4k_points_partfield/test vs dataset2_4k_points_partfield/val": 0,
+    "dataset1_4k_points_partfield/test vs dataset2_4k_points_partfield/test": 0,
+    "dataset2_4k_points_partfield/train vs dataset2_4k_points_partfield/val": 0,
+    "dataset2_4k_points_partfield/train vs dataset2_4k_points_partfield/test": 0,
+    "dataset2_4k_points_partfield/val vs dataset2_4k_points_partfield/test": 0
+  }
+}

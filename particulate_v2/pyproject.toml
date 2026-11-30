@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "particulate-v2"
+version = "0.1.0"
+description = "Multiview RGB-D articulation prediction on sampled point clouds"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "networkx>=3.2", "torch>=2.4", "tqdm>=4.64"]
+
+[project.optional-dependencies]
+dino = ["torch>=2.5", "transformers>=4.56,<6", "safetensors>=0.4"]
+visualization = ["open3d>=0.18"]
+
+[project.scripts]
+particulate-v2 = "particulate_v2.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

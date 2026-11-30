@@ -1026,7 +1026,8 @@ class PAT(nn.Module):
         gt_part_ids: Optional[torch.LongTensor] = None,
         overwrite_part_ids: Optional[torch.LongTensor] = None,
         output_all_hyps: bool = False,
-        min_part_confidence: float = 0.0
+        min_part_confidence: float = 0.0,
+        return_scores: bool = False,
     ):
         assert xyz.shape[0] == 1, "Only batch size 1 is supported"
 
@@ -1061,6 +1062,28 @@ class PAT(nn.Module):
                 min_part_confidence=min_part_confidence
             ))
 
+        # Preserve scores and decoder parameters before postprocessing normalizes
+        # axes in place. The normal inference result stays unchanged by default.
+        score_results = []
+        if return_scores:
+            for result in results:
+                scores = {}
+                for name, index in (
+                    ("point_mask_logits", 0),
+                    ("part_hierarchy_logits", 1),
+                    ("part_motion_logits", 2),
+                    ("raw_revolute_parameters", 3),
+                    ("raw_prismatic_axis", 5),
+                    ("best_point_mask_id", 9),
+                ):
+                    if result[index] is not None:
+                        scores[name] = result[index][0].detach().cpu().numpy().copy()
+                scores["point_mask_probabilities"] = result[0][0].softmax(-1).cpu().numpy()
+                scores["part_hierarchy_probabilities"] = result[1][0].sigmoid().cpu().numpy()
+                if result[2] is not None:
+                    scores["part_motion_probabilities"] = result[2][0].softmax(-1).cpu().numpy()
+                score_results.append(scores)
+
         postprocessed_results = [self._postprocess_results(*result[:-1]) for result in results]  # Ignore the last element (best_point_mask_id)
         for postprocessed_result in postprocessed_results:
             if self.motion_representation == 'per_point_closest':
@@ -1072,6 +1095,9 @@ class PAT(nn.Module):
                     postprocessed_result['revolute_plucker']
                 )
                 
+        if return_scores:
+            for prediction, scores in zip(postprocessed_results, score_results):
+                prediction.update(scores)
         return postprocessed_results
 
 

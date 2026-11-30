@@ -391,6 +391,7 @@ class ParticulateDataset_2p(Dataset):
         validate_samples: bool = True,
         feature_key: str = "partfield_features",
         pose_keys: Sequence[str] = ("start", "end"),
+        include_sample_indices: bool = False,
     ) -> None:
         self.root = Path(root).expanduser().resolve()
         self.paths = discover_sample_paths(self.root)
@@ -403,6 +404,7 @@ class ParticulateDataset_2p(Dataset):
         self.validate_samples = validate_samples
         self.feature_key = feature_key
         self.pose_keys = tuple(pose_keys)
+        self.include_sample_indices = include_sample_indices
 
     def __len__(self) -> int:
         return len(self.paths)
@@ -574,6 +576,14 @@ class ParticulateDataset_2p(Dataset):
             "sample_path": str(path),
             "object_path": str(arrays.get("object_path", "")),
         }
+
+        if self.include_sample_indices:
+            sample.update({
+                "encoder_indices": torch.from_numpy(encoder_indices),
+                "encoder_indices2": torch.from_numpy(encoder_indices2),
+                "decoder_indices": torch.from_numpy(decoder_indices),
+                "decoder_indices2": torch.from_numpy(decoder_indices2),
+            })
 
         for key, trailing_shape in PART_TARGET_DIMS.items():
             padded = _pad_part_array(

@@ -10,6 +10,7 @@ import math
 import os
 import random
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional
@@ -140,7 +141,9 @@ def build_model(config_path: Path) -> tuple[torch.nn.Module, Dict[str, Any]]:
 
 
 def load_model_weights(model: torch.nn.Module, checkpoint_path: Path) -> Dict[str, Any]:
-    checkpoint = torch.load(checkpoint_path, map_location="cpu")
+    checkpoint = torch.load(
+        checkpoint_path, map_location="cpu", weights_only=True, mmap=True
+    )
     state_dict = (
         checkpoint["model"]
         if isinstance(checkpoint, dict) and "model" in checkpoint
@@ -677,6 +680,111 @@ def print_metric_block(title: str, metrics: Mapping[str, float]) -> None:
         print(f"  {key}: {metrics[key]:.6f}")
 
 
+def save_sample_results(
+    output_dir: Path,
+    batch: Mapping[str, Any],
+    prediction: Mapping[str, Any],
+    mapping_gt_to_pred: Mapping[int, int],
+    record: Mapping[str, Any],
+    feature_key: str,
+    checkpoint_path: Optional[Path],
+) -> Path:
+    """Export source data, exact sampled inputs/targets and predictions, without features.
+
+    Namespaces keep original pose-relative targets separate from the effective
+    absolute-limit targets used by the evaluator. Prediction labels index the
+    sampled reference cloud, not the original 4096-point cloud.
+    """
+    source_path = Path(batch["sample_path"][0])
+    dataset_name = source_path.parents[2].name
+    directory = output_dir / dataset_name
+    directory.mkdir(parents=True, exist_ok=True)
+    destination = directory / source_path.name
+    if destination.exists():
+        raise FileExistsError(f"Refusing to overwrite sample export: {destination}")
+
+    arrays = {}
+    with np.load(source_path, allow_pickle=False) as source:
+        for key in source.files:
+            if (key == feature_key or key.startswith(feature_key + "_")
+                    or key.startswith("partfield_features")):
+                continue
+            arrays[f"source__{key}"] = source[key]
+
+    num_parts = int(batch["num_valid_parts"][0].cpu())
+    for key, value in batch.items():
+        if key in {"feats", "feats2", "sample_path", "object_path"}:
+            continue
+        if not torch.is_tensor(value):
+            continue
+        value = value[0].detach().cpu().numpy()
+        is_target = key.startswith("gt_") or key in {
+            "part_ids", "num_valid_parts", "part_structure_matrix"
+        }
+        if key == "part_structure_matrix":
+            value = value[:num_parts, :num_parts]
+        elif key.startswith("gt_") and key != "gt_closest_point_on_axis":
+            value = value[:num_parts]
+        namespace = "ground_truth" if is_target else "input"
+        arrays[f"{namespace}__{key}"] = value
+
+    # Context labels are useful for visualization even though only the reference
+    # pose is predicted. Save the correspondence to both original source clouds.
+    pose_keys = arrays.get("source__pose_keys", np.asarray(["start", "end"]))
+    for suffix, pose in (("", str(pose_keys[0])), ("2", str(pose_keys[1]))):
+        labels = arrays.get(f"source__part_ids_{pose}")
+        if labels is None:
+            labels = arrays[f"source__point_to_bone_{pose}"]
+        arrays[f"ground_truth__part_ids{suffix}"] = labels[
+            arrays[f"input__decoder_indices{suffix}"]
+        ]
+
+    for key, value in prediction.items():
+        if value is None:
+            continue
+        if torch.is_tensor(value):
+            value = value.detach().cpu().numpy()
+        value = np.asarray(value)
+        if key == "motion_hierarchy":
+            value = value.astype(np.int64).reshape(-1, 2)
+        if value.dtype.hasobject:
+            raise TypeError(f"Prediction {key} cannot be saved without pickle")
+        arrays[f"prediction__{key}"] = value
+
+    pred_ids = np.asarray(prediction["part_ids"], dtype=np.int64)
+    max_parts = len(prediction["is_part_revolute"])
+    arrays["prediction__point_masks"] = pred_ids[:, None] == np.arange(max_parts)
+    arrays["prediction__present_part_ids"] = np.unique(pred_ids)
+    arrays["prediction__part_motion_class"] = (
+        np.asarray(prediction["is_part_revolute"], dtype=np.int8)
+        + 2 * np.asarray(prediction["is_part_prismatic"], dtype=np.int8)
+    )
+    adjacency = np.zeros((max_parts, max_parts), dtype=bool)
+    edges = arrays["prediction__motion_hierarchy"]
+    if len(edges):
+        adjacency[edges[:, 0], edges[:, 1]] = True
+    arrays["prediction__part_structure_matrix"] = adjacency
+    arrays["matching__gt_to_pred"] = np.asarray(
+        sorted(mapping_gt_to_pred.items()), dtype=np.int64
+    ).reshape(-1, 2)
+    aligned = np.full(pred_ids.shape, -1, dtype=np.int64)
+    for gt_id, pred_id in mapping_gt_to_pred.items():
+        aligned[pred_ids == pred_id] = gt_id
+    arrays["matching__aligned_pred_part_ids"] = aligned
+    arrays["metadata__sample_path"] = np.asarray(str(source_path))
+    arrays["metadata__sample_index"] = np.asarray(record["sample_index"])
+    arrays["metadata__checkpoint"] = np.asarray(str(checkpoint_path or ""))
+    arrays["metadata__predicted_pose"] = np.asarray(str(pose_keys[0]))
+    arrays["metadata__schema_version"] = np.asarray(1, dtype=np.int16)
+
+    temporary = destination.with_suffix(".tmp.npz")
+    np.savez_compressed(temporary, **arrays)
+    temporary.replace(destination)
+    with destination.with_suffix(".json").open("w", encoding="utf-8") as handle:
+        json.dump({**record, "results_path": str(destination)}, handle, indent=2)
+    return destination
+
+
 @torch.inference_mode()
 def evaluate(
     model: torch.nn.Module,
@@ -687,6 +795,10 @@ def evaluate(
     device: torch.device,
     prediction_frame: str,
     min_part_confidence: float,
+    predictions_dir: Optional[Path] = None,
+    feature_key: str = "partfield_features",
+    checkpoint_path: Optional[Path] = None,
+    log_every: int = 10,
 ) -> Dict[str, Any]:
     all_joint_metrics: Dict[str, list[float]] = defaultdict(list)
     per_joint_metrics: Dict[int, Dict[str, list[float]]] = defaultdict(
@@ -697,6 +809,7 @@ def evaluate(
     sample_records = []
 
     model.eval()
+    started = time.monotonic()
     for batch_index, batch in enumerate(loader):
         batch = move_batch_to_device(batch, device)
         features = obtain_features(
@@ -721,6 +834,7 @@ def evaluate(
             normals2=batch["normals2"],
             output_all_hyps=False,
             min_part_confidence=min_part_confidence,
+            return_scores=predictions_dir is not None,
         )
         prediction = predictions[0]
 
@@ -795,15 +909,31 @@ def evaluate(
         add_metric_record(all_segmentation_metrics, segmentation_record)
 
         sample_path = batch["sample_path"][0]
-        sample_records.append(
-            {
-                "sample_index": batch_index,
-                "sample_path": sample_path,
-                "joint_metrics": sample_joint_records,
-                "hierarchy_metrics": hierarchy_record,
-                "segmentation_metrics": segmentation_record,
-            }
-        )
+        sample_record = {
+            "sample_index": batch_index,
+            "sample_path": sample_path,
+            "joint_metrics": sample_joint_records,
+            "hierarchy_metrics": hierarchy_record,
+            "segmentation_metrics": segmentation_record,
+        }
+        if predictions_dir is not None:
+            exported = save_sample_results(
+                predictions_dir, batch, prediction, mapping_gt_to_pred,
+                sample_record, feature_key, checkpoint_path,
+            )
+            sample_record["results_path"] = str(exported)
+        sample_records.append(sample_record)
+        if log_every > 0 and (
+            (batch_index + 1) % log_every == 0 or batch_index == 0
+            or batch_index + 1 == len(loader)
+        ):
+            elapsed = time.monotonic() - started
+            remaining = elapsed / (batch_index + 1) * (len(loader) - batch_index - 1)
+            print(
+                f"Evaluated {batch_index + 1}/{len(loader)} samples "
+                f"in {elapsed:.1f}s; estimated remaining {remaining / 60:.1f} min",
+                flush=True,
+            )
 
     return {
         "all_joints": mean_metrics(all_joint_metrics),
@@ -835,6 +965,12 @@ def parse_args() -> argparse.Namespace:
         default=REPOSITORY_ROOT / "configs/particulate-B.yaml",
     )
     parser.add_argument("--ckpt-path", type=Path, required=True)
+    parser.add_argument(
+        "--predictions-dir", type=Path, default=None,
+        help="Save each sample's predictions, source data and sampled inputs/GT "
+             "as NPZ/JSON files, excluding PartField features.",
+    )
+    parser.add_argument("--log-every", type=int, default=10)
     parser.add_argument(
         "--output-json",
         type=Path,
@@ -875,6 +1011,12 @@ def main() -> None:
     args.model_config = args.model_config.expanduser().resolve()
     args.ckpt_path = args.ckpt_path.expanduser().resolve()
     args.output_json = args.output_json.expanduser().resolve()
+    if args.predictions_dir is not None:
+        args.predictions_dir = args.predictions_dir.expanduser().resolve()
+        if args.predictions_dir.exists() and any(args.predictions_dir.rglob("*.npz")):
+            raise FileExistsError(
+                f"Choose an empty --predictions-dir: {args.predictions_dir}"
+            )
 
     device = torch.device(args.device)
     if device.type == "cuda" and not torch.cuda.is_available():
@@ -901,6 +1043,7 @@ def main() -> None:
         seed=args.seed,
         validate_samples=not args.no_sample_validation,
         feature_key=args.feature_key,
+        include_sample_indices=args.predictions_dir is not None,
     )
     print(
         f"Eval samples from {len(data_dirs)} directory(ies): "
@@ -926,6 +1069,10 @@ def main() -> None:
         device,
         prediction_frame,
         args.min_part_confidence,
+        predictions_dir=args.predictions_dir,
+        feature_key=args.feature_key,
+        checkpoint_path=args.ckpt_path,
+        log_every=args.log_every,
     )
 
     print_metric_block("All joints average metrics", results["all_joints"])
@@ -942,6 +1089,12 @@ def main() -> None:
         "data_dirs": [str(directory) for directory in data_dirs],
         "model_config": str(args.model_config),
         "prediction_frame": prediction_frame,
+        "arguments": {key: str(value) if isinstance(value, Path) else value
+                      for key, value in vars(args).items()},
+        "model_config_values": model_config,
+        "checkpoint_epoch": checkpoint.get("epoch"),
+        "num_samples": len(dataset),
+        "predictions_dir": str(args.predictions_dir) if args.predictions_dir else None,
         "metrics": results,
     }
     with args.output_json.open("w", encoding="utf-8") as handle:
